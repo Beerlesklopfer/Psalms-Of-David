@@ -53,10 +53,15 @@ terminal, or read as one line from standard input.
 .B \-\-name
 sets the name (default: Papa).
 .TP
-.B reset\-pin
+.B users list
+Show every user with role, number of devices, whether a PIN or password is set, and the full name.
+.TP
+.B users password
 Set a new PIN or password for a user who forgot it;
 .BI \-\-name " NAME"
-is required. The user is signed out everywhere and any lock is lifted.
+is required. The PIN or password is asked like for
+.BR init .
+The user is signed out everywhere and any lock is lifted.
 .TP
 .B reindex
 Read the import folders again, like the switch \(lqSync now\(rq of the administration pages: new and

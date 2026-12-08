@@ -368,15 +368,11 @@ pub async fn init_admin(data_dir: &std::path::Path, name: &str, pin: &str) -> Re
 
 /// Sets a new PIN or password for an existing user: for the one who forgot theirs. The user is
 /// signed out everywhere (their sessions end) and a lock after failed attempts is lifted.
-pub async fn reset_pin(data_dir: &std::path::Path, name: &str, pin: &str) -> Result<()> {
+pub async fn set_password(data_dir: &std::path::Path, name: &str, pin: &str) -> Result<()> {
     if !crate::auth::valid_secret(pin) {
         return Err(Error::InvalidPin);
     }
-    let db = data_dir.join("david.db");
-    if !db.is_file() {
-        return Err(Error::WriteFailed(format!("there is no database in {}", data_dir.display())));
-    }
-    let store = Store::open(&db).await?;
+    let store = open_existing(data_dir).await?;
     let user = store
         .list_profiles()
         .await?
@@ -386,6 +382,26 @@ pub async fn reset_pin(data_dir: &std::path::Path, name: &str, pin: &str) -> Res
     store.set_pin(user.id, pin).await?;
     store.end_sessions_of(user.id).await?;
     Ok(())
+}
+
+/// Every user, by name, as the user list of the administration pages shows them (`david users list`),
+/// each with whether a PIN or password is set.
+pub async fn list_users(data_dir: &std::path::Path) -> Result<Vec<(crate::store::UserRow, bool)>> {
+    let store = open_existing(data_dir).await?;
+    let with_pin: std::collections::HashSet<i64> = store.list_profiles().await?.into_iter().filter(|p| p.pin_hash.is_some()).map(|p| p.id).collect();
+    Ok(store.user_rows().await?.into_iter().map(|u| {
+        let pin = with_pin.contains(&u.id);
+        (u, pin)
+    }).collect())
+}
+
+/// Opens the database of a server that has one; a command must not create an empty one.
+async fn open_existing(data_dir: &std::path::Path) -> Result<Store> {
+    let db = data_dir.join("david.db");
+    if !db.is_file() {
+        return Err(Error::WriteFailed(format!("there is no database in {}", data_dir.display())));
+    }
+    Store::open(&db).await
 }
 
 /// Completes on Ctrl-C and, on Unix, on SIGTERM (what systemd sends).

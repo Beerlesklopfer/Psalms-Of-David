@@ -209,7 +209,7 @@ directory belongs to `david`, so run the command as that user:
     sudo -u david env DAVID_DATA_DIR=/var/lib/david /usr/bin/david init --name Papa     # asks for a PIN
     sudo systemctl start david
 
-A forgotten PIN or password is replaced with `david reset-pin --name <name>` (same data directory as above); the user
+A forgotten PIN or password is replaced with `david users password --name <name>` (same data directory as above); the user
 is signed out everywhere and the wait after wrong attempts is lifted.
 
 ## MCP: a remote LLM corrects the tags

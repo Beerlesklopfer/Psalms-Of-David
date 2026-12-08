@@ -12,8 +12,10 @@ Usage: david <command> [options]
 
 Commands:
   init        Create the first administrator (reads the PIN; use before the first start)
-  reset-pin   Set a new PIN or password for a user who forgot it (--name NAME is required);
-              the user is signed out everywhere and any lock is lifted
+  users       The users of this server:
+                users list      Show every user with role, devices and whether a PIN is set
+                users password  Set a new PIN or password for a user who forgot it (--name NAME is
+                                required); the user is signed out everywhere and any lock is lifted
   reindex     Read the import folders again, like the switch 'Sync now' of the administration pages: new and
               changed files are read, albums whose files are gone are taken out (also: david --reindex). Run
               by the timer david-reindex.timer. The import has to be unlocked.
@@ -48,7 +50,7 @@ Options:
   --tls-key FILE   the self-signed one, and its private key (env DAVID_TLS_CERT, DAVID_TLS_KEY). The service
   --tls-host NAME  user has to be able to read both. NAME is what devices connect to (DAVID_TLS_HOST); they then
                    check the name, not a fingerprint. A renewed certificate is loaded without a restart.
-  --name NAME      Name of the administrator for `init` (default: Papa), or of the user for `reset-pin`
+  --name NAME      Name of the administrator for `init` (default: Papa), or of the user for `users password`
   --to DIR         Target folder of `export-templates`
   --dry-run        `prune`: only say what would be removed
   --force          `prune`: also when many albums are gone (a disk that is not mounted looks like that)
@@ -84,8 +86,10 @@ pub const DEFAULT_ADMIN_NAME: &str = "Papa";
 pub enum Command {
     /// Create the first administrator.
     Init { data_dir: PathBuf, name: String },
-    /// Sets a new PIN or password for an existing user (a forgotten one).
-    ResetPin { data_dir: PathBuf, name: String },
+    /// Shows every user (`david users list`).
+    UsersList { data_dir: PathBuf },
+    /// Sets a new PIN or password for an existing user, a forgotten one (`david users password`).
+    UsersPassword { data_dir: PathBuf, name: String },
     /// The import, as the switch "Sync now" of the administration pages does it: new and changed files are read, albums whose files are gone are
     /// taken out. What `david-reindex.timer` runs. The import has to be unlocked, as it has to be for the switch.
     Reindex { data_dir: PathBuf },
@@ -110,8 +114,10 @@ pub fn parse<I>(args: I, env: impl Fn(&str) -> Option<String>) -> Result<Command
 where
     I: IntoIterator<Item = String>,
 {
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
     let command = args.next().unwrap_or_else(|| "help".to_owned());
+    // `users` has a second word: what to do with the users.
+    let users_action = if command == "users" { args.next_if(|a| !a.starts_with('-')) } else { None };
     let mut data_dir = env("DAVID_DATA_DIR").map(PathBuf::from);
     // Like the import switch, the development folder exists only in development builds.
     #[cfg(debug_assertions)]
@@ -193,10 +199,18 @@ where
             data_dir: data_dir.clone().unwrap_or_else(Config::default_data_dir),
             name: name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| DEFAULT_ADMIN_NAME.to_owned()),
         }),
-        "reset-pin" => Ok(Command::ResetPin {
-            data_dir: data_dir.clone().unwrap_or_else(Config::default_data_dir),
-            name: name.clone().filter(|n| !n.trim().is_empty()).ok_or("--name is required for reset-pin")?,
-        }),
+        "users" => {
+            let data_dir = data_dir.clone().unwrap_or_else(Config::default_data_dir);
+            match users_action.as_deref() {
+                Some("list") => Ok(Command::UsersList { data_dir }),
+                Some("password") => Ok(Command::UsersPassword {
+                    data_dir,
+                    name: name.clone().filter(|n| !n.trim().is_empty()).ok_or("--name is required for users password")?,
+                }),
+                Some(other) => Err(format!("unknown users command: {other} (list or password)")),
+                None => Err("users needs a command: list or password".to_owned()),
+            }
+        }
         "reindex" | "--reindex" => Ok(Command::Reindex { data_dir: data_dir.clone().unwrap_or_else(Config::default_data_dir) }),
         "prune" => Ok(Command::Prune { data_dir: data_dir.clone().unwrap_or_else(Config::default_data_dir), dry_run, force }),
         "renew-cert" => Ok(Command::RenewCert {
@@ -248,14 +262,23 @@ mod tests {
 
     #[test]
     fn the_first_administrator_is_called_papa_unless_told_otherwise() {
-        let Ok(Command::ResetPin { name, data_dir }) = parse(args("reset-pin --name Papa --data-dir /d"), no_env) else { panic!() };
+        let Ok(Command::UsersPassword { name, data_dir }) = parse(args("users password --name Papa --data-dir /d"), no_env) else { panic!() };
         assert_eq!((name.as_str(), data_dir.to_str()), ("Papa", Some("/d")));
-        assert!(parse(args("reset-pin"), no_env).is_err(), "the name is required");
+        assert!(parse(args("users password"), no_env).is_err(), "the name is required");
         let Ok(Command::Init { name, .. }) = parse(args("init --data-dir /d"), no_env) else { panic!() };
         assert_eq!(name, "Papa");
         let Ok(Command::Init { name, .. }) = parse(args("init --name Mama"), no_env) else { panic!() };
         assert_eq!(name, "Mama");
         assert!(parse(args("init --name"), no_env).is_err(), "a name flag without a name is an error");
+    }
+
+    #[test]
+    fn users_lists_and_sets_passwords() {
+        assert_eq!(parse(args("users list --data-dir /d"), no_env), Ok(Command::UsersList { data_dir: "/d".into() }));
+        assert!(parse(args("users"), no_env).is_err(), "users needs a second word");
+        assert!(parse(args("users --data-dir /d"), no_env).is_err());
+        assert!(parse(args("users delete"), no_env).is_err());
+        assert!(parse(args("reset-pin --name Papa"), no_env).is_err(), "the old name is gone");
     }
 
     #[test]

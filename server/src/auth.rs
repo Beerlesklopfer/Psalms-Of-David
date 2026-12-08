@@ -18,7 +18,7 @@ use crate::roles::Role;
 use crate::store::{Store, now_ms};
 
 /// The wait after wrong PINs doubles at most this many times (a * 2^30 seconds is decades); only so that the number cannot
-/// overflow. A forgotten or guessed PIN is reset by an administrator or with `david reset-pin`.
+/// overflow. A forgotten or guessed PIN is reset by an administrator or with `david users password`.
 const MAX_DOUBLINGS: i64 = 30;
 
 /// How many names that are no user the sign-in remembers for their wait (the oldest go first).

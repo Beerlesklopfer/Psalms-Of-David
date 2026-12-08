@@ -32,7 +32,8 @@ fn main() -> ExitCode {
             0
         }
         Command::Init { data_dir, name } => init(&data_dir, &name),
-        Command::ResetPin { data_dir, name } => reset_pin(&data_dir, &name),
+        Command::UsersList { data_dir } => users_list(&data_dir),
+        Command::UsersPassword { data_dir, name } => users_password(&data_dir, &name),
         Command::Reindex { data_dir } => reindex(&data_dir),
         Command::Prune { data_dir, dry_run, force } => prune(&data_dir, dry_run, force),
         Command::RenewCert { data_dir, listen } => match david_server::tls::renew_certificate(&data_dir, listen) {
@@ -98,8 +99,34 @@ fn read_secret() -> Option<String> {
     Some(pin)
 }
 
+/// Shows every user: name, role, devices, whether a PIN is set, the full name.
+fn users_list(data_dir: &std::path::Path) -> u8 {
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("david: {e}");
+            return 1;
+        }
+    };
+    match runtime.block_on(david_server::app::list_users(data_dir)) {
+        Ok(users) => {
+            let width = users.iter().map(|(u, _)| u.name.chars().count()).max().unwrap_or(0).max(4);
+            println!("{:<width$}  {:<8}  {:>7}  {:<3}  FULL NAME", "NAME", "ROLE", "DEVICES", "PIN");
+            for (u, pin) in &users {
+                let full = [u.first_name.as_deref(), u.last_name.as_deref()].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                println!("{:<width$}  {:<8}  {:>7}  {:<3}  {full}", u.name, u.role, u.devices, if *pin { "yes" } else { "no" });
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("david: {e}");
+            1
+        }
+    }
+}
+
 /// Sets a new PIN or password for an existing user.
-fn reset_pin(data_dir: &std::path::Path, name: &str) -> u8 {
+fn users_password(data_dir: &std::path::Path, name: &str) -> u8 {
     let Some(pin) = read_secret() else { return 1 };
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,
@@ -108,7 +135,7 @@ fn reset_pin(data_dir: &std::path::Path, name: &str) -> u8 {
             return 1;
         }
     };
-    match runtime.block_on(david_server::app::reset_pin(data_dir, name, &pin)) {
+    match runtime.block_on(david_server::app::set_password(data_dir, name, &pin)) {
         Ok(()) => {
             println!("New PIN set for {name}; they are signed out everywhere and any lock is lifted.");
             0
