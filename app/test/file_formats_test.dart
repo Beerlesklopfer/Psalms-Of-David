@@ -3,7 +3,7 @@
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:psalm/audio/fake_backend.dart';
 import 'package:psalm/audio/file_formats.dart';

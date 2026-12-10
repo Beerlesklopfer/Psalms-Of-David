@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Colors: ink, parchment, muted gold and burgundy. No blue-violet gradient and
 /// no crosses or stained-glass motifs; the character comes from color and type.

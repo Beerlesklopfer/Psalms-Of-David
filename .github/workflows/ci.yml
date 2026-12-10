@@ -35,9 +35,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # The Flutter the app is built and checked with, the same as on the developer machine; a new stable is taken over by hand
-  # (3.50 deprecates package:flutter/material.dart in favour of material_ui).
-  FLUTTER_VERSION: 3.47.9
   PIPEWIRE_DEPS: libpipewire-0.3-dev libspa-0.2-dev clang pkg-config
 
 jobs:
@@ -92,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+        with: { channel: stable, cache: true }
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -244,12 +241,12 @@ jobs:
         with: { workspaces: audio }
       - uses: subosito/flutter-action@v2
         if: matrix.arch == 'amd64'
-        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+        with: { channel: stable, cache: true }
       # Flutter publishes no SDK archive for Linux on arm64: the tool is taken from git (it fetches the arm64 Dart SDK itself).
       - name: Flutter from git (arm64)
         if: matrix.arch == 'arm64'
         run: |
-          git clone --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          git clone --depth 1 -b stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Install nfpm
         run: curl -sSL https://github.com/goreleaser/nfpm/releases/download/v2.41.0/nfpm_2.41.0_Linux_${{ matrix.nfpm }}.tar.gz | sudo tar -xz -C /usr/local/bin nfpm
@@ -273,7 +270,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+        with: { channel: stable, cache: true }
       - run: flutter pub get
       - run: flutter build macos --release --build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER"
       - name: Sign and notarize (only if the Developer ID certificate exists)
@@ -355,7 +352,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+        with: { channel: stable, cache: true }
       - run: flutter pub get
         working-directory: app
       - run: flutter build windows --release --build-name "$env:VERSION" --build-number "$env:GITHUB_RUN_NUMBER"
@@ -381,7 +378,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+        with: { channel: stable, cache: true }
       - name: Release key (only if the secrets exist)
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
@@ -421,7 +418,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+        with: { channel: stable, cache: true }
       - run: cp ios/Flutter/Product-${{ matrix.product }}.xcconfig ios/Flutter/Product.xcconfig
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
@@ -565,7 +562,7 @@ jobs:
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - if: steps.sign.outputs.ready == 'true'
         uses: subosito/flutter-action@v2
-        with: { channel: stable, flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+        with: { channel: stable, cache: true }
       - if: steps.sign.outputs.ready == 'true'
         run: |
           cp ios/Flutter/Product-${{ matrix.product }}.xcconfig ios/Flutter/Product.xcconfig

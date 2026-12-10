@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'ebooks/ebook.dart';
 
 /// A track counts as heard when the position got within this distance of its end. The server uses the
