@@ -409,7 +409,8 @@ jobs:
   # The iOS app builds without signing on every push and pull request (a check that it still compiles); two products from one project.
   ios-build:
     needs: [app]
-    runs-on: macos-latest
+    # Xcode 27 (iOS 27 SDK): App Store Connect accepts only builds made with it from April 2027 on (ITMS-90725).
+    runs-on: xcode-27
     strategy:
       fail-fast: false
       matrix:
@@ -456,7 +457,7 @@ jobs:
     needs: [app, version, ios-build]
     # Every push and every run by hand signs the iOS apps (the .ipa is an artifact); what goes to TestFlight is decided in the step "Should this build go to TestFlight?".
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: xcode-27   # the same Xcode as ios-build
     strategy:
       fail-fast: false
       matrix:
