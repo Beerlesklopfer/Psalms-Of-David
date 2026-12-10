@@ -41,7 +41,9 @@
       <option value="en"{% if dash.language == "en" %} selected{% endif %}>English</option>
       <option value="de"{% if dash.language == "de" %} selected{% endif %}>Deutsch</option>
     </select><span class="raised">{{ t("profile.language") }}</span></label>
+    <label class="field"><input type="email" name="email" maxlength="254"{% if dash.email %} value="{{ dash.email }}"{% endif %} placeholder=" " autocomplete="email" spellcheck="false"><span>{{ t("users.email") }}</span></label>
     <small class="span-all">{{ t("profile.names_hint") }}</small>
+    <small class="span-all">{{ t("profile.email_hint") }}</small>
 
     <label class="field"><input type="password" name="current" maxlength="64" placeholder=" " autocomplete="current-password"><span>{{ t("profile.pin_current") }}</span></label>
     <label class="field"><input type="password" name="new" maxlength="64" placeholder=" " autocomplete="new-password"><span>{{ t("profile.pin_new") }}</span></label>

@@ -15,7 +15,8 @@ Commands:
   users       The users of this server:
                 users list      Show every user with role, devices and whether a PIN is set
                 users password  Set a new PIN or password for a user who forgot it (--name NAME is
-                                required); the user is signed out everywhere and any lock is lifted
+                                required; --password VALUE, else it is asked); the user is signed out
+                                everywhere and any lock is lifted
   reindex     Read the import folders again, like the switch 'Sync now' of the administration pages: new and
               changed files are read, albums whose files are gone are taken out (also: david --reindex). Run
               by the timer david-reindex.timer. The import has to be unlocked.
@@ -51,6 +52,8 @@ Options:
   --tls-host NAME  user has to be able to read both. NAME is what devices connect to (DAVID_TLS_HOST); they then
                    check the name, not a fingerprint. A renewed certificate is loaded without a restart.
   --name NAME      Name of the administrator for `init` (default: Papa), or of the user for `users password`
+  --password VALUE The new PIN or password for `users password`, instead of asking for it (it is then
+                   visible in the shell history and the process list)
   --to DIR         Target folder of `export-templates`
   --dry-run        `prune`: only say what would be removed
   --force          `prune`: also when many albums are gone (a disk that is not mounted looks like that)
@@ -89,7 +92,7 @@ pub enum Command {
     /// Shows every user (`david users list`).
     UsersList { data_dir: PathBuf },
     /// Sets a new PIN or password for an existing user, a forgotten one (`david users password`).
-    UsersPassword { data_dir: PathBuf, name: String },
+    UsersPassword { data_dir: PathBuf, name: String, password: Option<String> },
     /// The import, as the switch "Sync now" of the administration pages does it: new and changed files are read, albums whose files are gone are
     /// taken out. What `david-reindex.timer` runs. The import has to be unlocked, as it has to be for the switch.
     Reindex { data_dir: PathBuf },
@@ -126,6 +129,7 @@ where
     let library: Option<PathBuf> = None;
     let mut listen = env("DAVID_LISTEN");
     let mut name: Option<String> = None;
+    let mut password: Option<String> = None;
     let mut to: Option<PathBuf> = None;
     let mut announce = true;
     let mut dry_run = false;
@@ -149,6 +153,7 @@ where
             "--library" => library = Some(args.next().ok_or("--library needs a value")?.into()),
             "--listen" => listen = Some(args.next().ok_or("--listen needs a value")?),
             "--name" => name = Some(args.next().ok_or("--name needs a value")?),
+            "--password" => password = Some(args.next().ok_or("--password needs a value")?),
             "--to" => to = Some(args.next().ok_or("--to needs a value")?.into()),
             "--no-announce" => announce = false,
             "--dry-run" => dry_run = true,
@@ -206,6 +211,7 @@ where
                 Some("password") => Ok(Command::UsersPassword {
                     data_dir,
                     name: name.clone().filter(|n| !n.trim().is_empty()).ok_or("--name is required for users password")?,
+                    password: password.clone(),
                 }),
                 Some(other) => Err(format!("unknown users command: {other} (list or password)")),
                 None => Err("users needs a command: list or password".to_owned()),
@@ -262,8 +268,11 @@ mod tests {
 
     #[test]
     fn the_first_administrator_is_called_papa_unless_told_otherwise() {
-        let Ok(Command::UsersPassword { name, data_dir }) = parse(args("users password --name Papa --data-dir /d"), no_env) else { panic!() };
-        assert_eq!((name.as_str(), data_dir.to_str()), ("Papa", Some("/d")));
+        let Ok(Command::UsersPassword { name, data_dir, password }) = parse(args("users password --name Papa --data-dir /d"), no_env) else { panic!() };
+        assert_eq!((name.as_str(), data_dir.to_str(), password), ("Papa", Some("/d"), None), "without --password it is asked");
+        let Ok(Command::UsersPassword { password, .. }) = parse(args("users password --name Papa --password geheim123"), no_env) else { panic!() };
+        assert_eq!(password.as_deref(), Some("geheim123"));
+        assert!(parse(args("users password --name Papa --password"), no_env).is_err(), "a password flag without a value is an error");
         assert!(parse(args("users password"), no_env).is_err(), "the name is required");
         let Ok(Command::Init { name, .. }) = parse(args("init --data-dir /d"), no_env) else { panic!() };
         assert_eq!(name, "Papa");

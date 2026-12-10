@@ -480,20 +480,11 @@
   zones.forEach((zone) => {
     zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', () => zone.classList.remove('over'));
-    zone.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      zone.classList.remove('over');
+    // Sends what was dropped or chosen: archives one by one, the other files together.
+    const upload = async (found) => {
       const error = zone.querySelector('[data-drop-error]');
       const box = zone.querySelector('[data-drop-progress]');
-      error.textContent = '';
-      // The entries must be taken before the first await: the list is emptied afterwards.
-      const entries = Array.from(e.dataTransfer.items || []).map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null));
-      const plain = Array.from(e.dataTransfer.files || []);
-      const found = [];
-      try {
-        if (entries.some(Boolean)) { for (const entry of entries) if (entry) await walk(entry, found); }
-        else plain.forEach((f) => found.push({ path: f.name, file: f }));
-      } catch (err) { error.textContent = String(err); return; }
+      if (!found.length) return;
       const kind = zone.querySelector('[data-drop-kind]').value;
       const csrf = zone.dataset.csrf;
       // Only a file straight in the dropped area can be an archive; inside a folder it is just a file.
@@ -521,6 +512,30 @@
       box.hidden = true;
       const queue = document.querySelector(zone.dataset.queue);
       if (html && queue && window.htmx) window.htmx.ajax('GET', '/admin/rpc/upload.list', { target: zone.dataset.queue, swap: 'outerHTML' });
+    };
+    zone.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      zone.classList.remove('over');
+      const error = zone.querySelector('[data-drop-error]');
+      error.textContent = '';
+      // The entries must be taken before the first await: the list is emptied afterwards.
+      const entries = Array.from(e.dataTransfer.items || []).map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null));
+      const plain = Array.from(e.dataTransfer.files || []);
+      const found = [];
+      try {
+        if (entries.some(Boolean)) { for (const entry of entries) if (entry) await walk(entry, found); }
+        else plain.forEach((f) => found.push({ path: f.name, file: f }));
+      } catch (err) { error.textContent = String(err); return; }
+      await upload(found);
+    });
+    // The buttons: files, or a folder with everything below it (its path comes as webkitRelativePath, the folder's name first).
+    zone.querySelectorAll('[data-drop-pick]').forEach((input) => {
+      input.addEventListener('change', async () => {
+        zone.querySelector('[data-drop-error]').textContent = '';
+        const found = Array.from(input.files || []).map((f) => ({ path: f.webkitRelativePath || f.name, file: f }));
+        input.value = '';
+        await upload(found);
+      });
     });
   });
 

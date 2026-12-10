@@ -336,6 +336,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           obscureText: true,
                           decoration: InputDecoration(labelText: l.profilePinCurrent),
                         ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(l.profilePinForgotHint, key: const ValueKey('pin-forgot-hint'), style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                        ),
                         TextField(
                           key: const ValueKey('pin-new'),
                           controller: _new,

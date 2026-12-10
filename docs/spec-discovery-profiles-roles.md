@@ -54,6 +54,8 @@ Maintenance: only admins create, rename and delete profiles, change roles and ag
 
 Decision (project owner, 2026-10-27): **roles belong to users, and devices belong to users.** A device has no role of its own.
 
+A user may have an e-mail address (`profile.email`, schema 0071, unique without regard to case); with it every user, a child too, can reset a forgotten PIN or password through a link by mail (project owner, 2026-12-08; see `spec-admin-ui.md`, "Forgotten password by mail").
+
 In this document a *user* is a person with a profile. The database table keeps the name `profile`; renaming it to `user` is possible but touches the entities, queries, tests and the trigger, so it is not part of this step (**open**).
 
 ```
@@ -68,6 +70,11 @@ user (role)  1 ----- n  device  (owned by exactly one user)
 | `member` | other adults | listen, favorites, own progress, change own PIN and avatar |
 | `child` | children | listen within the age limit; no management; PIN optional |
 | `guest` | visitors | listen; whether progress is kept and when the user expires is **open** |
+
+The session lifetime of a **paired device** counts from its last use, not from the pairing (owner decision 2026-12-08): each use
+moves the end to the full lifetime again, at most once a day. A device in use is never cut off and never has to be paired again; one
+that is not used for the whole lifetime ends and needs a new pairing code. A browser session keeps its fixed end. A new PIN or
+password (profile page, reset by mail, `david users password`) ends only the browser sessions; a device goes only when it is revoked.
 
 **Devices.**
 

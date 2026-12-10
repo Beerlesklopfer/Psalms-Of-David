@@ -32,6 +32,14 @@ The work goes in steps; **step 1 is built**:
      others dimmed, which do not open). The EPUB reader draws the blocks itself (size, light/sepia/dark, serifs; contents; the next
      chapter at the end; text can be selected); the PDF reader shows the pages (`pdfrx`). The place is kept on the device at once and
      sent to the server when it answers; the newer place wins.
+   - **Documents of an album** (project owner, 2026-12-08: an MP3 CD of play-along music carries the piano parts as PDF; "we have
+     e-books, they fit in there"). An EPUB or PDF in the folder of an album (or below it, not in the folder of another album) is linked to
+     the album (schema 0069, `book_ebook`; `Store::scan_album_documents` with every import). It is not in the list of the e-books; whoever
+     sees the album sees it (`ebook_visible`), it has no release of its own. `GET /api/v1/items/{id}` gives them as `documents` (as the
+     list of the e-books, with the place read); the app shows them under "Begleitmaterial" on the album page and opens them in the reader.
+     They go with the album when its folder moves (`move_documents`, the place read stays). The upload and the reading of a data CD take
+     audio files, pictures and documents (one list each: `scan::AUDIO_EXTENSIONS`, `ebooks::FORMATS`); documents in a folder without audio
+     files go to the album of the nearest folder above, else to the first album of the upload.
 2. **Next:** references to the Bible in the text (found by the server with `bible::parse`, tapped to open the passage), and the search by a
    reference over all books (an index table per block and per PDF page, `pdftotext`).
 3. Marks and notes, per person, kept on the server.

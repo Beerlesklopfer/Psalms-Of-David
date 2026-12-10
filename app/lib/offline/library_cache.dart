@@ -8,6 +8,7 @@ import 'dart:ui' show Color;
 import '../models.dart';
 import '../server/app_paths.dart';
 import '../server/server_source.dart';
+import '../ebooks/ebook.dart';
 
 /// The library as the app last got it from the server, kept on the device so that the offline view works after a restart without the server.
 /// The pictures are files of their own (`cover-<id>`), the rest is one JSON file.
@@ -115,6 +116,7 @@ Map<String, Object?> itemToJson(LibraryItem b) => {
   'can_share': b.canShare,
   'barcode': b.barcode,
   'year': b.year,
+  'documents': [for (final e in b.documents) e.toJson()],
   'tracks': [for (final t in b.tracks) _trackToJson(t)],
 };
 
@@ -133,6 +135,7 @@ LibraryItem itemFromJson(Map<String, dynamic> j, {List<int>? cover}) => LibraryI
   owner: j['owner'] as String?,
   labels: [for (final l in (j['labels'] as List? ?? const [])) l as String],
   trackLabels: [for (final l in (j['track_labels'] as List? ?? const [])) l as String],
+  documents: [for (final e in (j['documents'] as List? ?? const [])) ?Ebook.fromJson(e)],
   canLabel: j['can_label'] == true,
   canShare: j['can_share'] == true,
   barcode: j['barcode'] as String?,

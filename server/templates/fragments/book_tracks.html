@@ -9,3 +9,8 @@
   {% endfor %}
   </tbody>
 </table>
+{% if documents %}
+<h4>{{ t("books.documents") }}</h4>
+<ul class="documents">{% for d in documents %}<li>{{ d.title }} <span class="badge">{{ d.format }}</span> <span class="muted">{{ d.size }}</span></li>{% endfor %}</ul>
+<p class="hint">{{ t("books.documents_hint") }}</p>
+{% endif %}

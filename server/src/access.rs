@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::store::Store;
 
-const AUDIO: &[&str] = &["mp3", "m4a", "m4b", "flac", "ogg", "opus"];
+const AUDIO: &[&str] = crate::scan::AUDIO_EXTENSIONS;
 const MAX_DEPTH: usize = 8;
 /// A result is used this long before the folders are looked at again.
 const FRESH: Duration = Duration::from_secs(600);

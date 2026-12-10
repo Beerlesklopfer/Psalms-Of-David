@@ -1,0 +1,42 @@
+{# SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
+   SPDX-License-Identifier: AGPL-3.0-or-later -#}{% extends "base.html" %}
+
+{% block title %}{{ t("forgot.title") }}{% endblock %}
+
+{% block content %}
+<h1 class="login-title">{{ t("forgot.title") }}</h1>
+{% if stage == "ask" %}
+<form class="card login" method="post" action="/admin/forgot">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="unit">{{ t("forgot.intro") }}</p>
+  <label class="field"><span>{{ t("forgot.name") }}</span> <input type="text" name="name" required maxlength="254" autofocus autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+  <button type="submit">{{ t("forgot.submit") }}</button>
+  <p class="unit"><a href="/admin/login">{{ t("forgot.back") }}</a></p>
+</form>
+{% elif stage == "sent" %}
+<div class="card login">
+  <p class="message ok" role="status" data-forgot="sent">{{ t("forgot.sent") }}</p>
+  <p class="unit">{{ t("forgot.sent_hint") }}</p>
+  <p class="unit"><a href="/admin/login">{{ t("forgot.back") }}</a></p>
+</div>
+{% elif stage == "form" %}
+<form class="card login" method="post" action="/admin/reset">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <label class="field"><span>{{ t("reset.new") }}</span> <input type="password" name="new" required maxlength="64" autofocus autocomplete="new-password"></label>
+  <label class="field"><span>{{ t("reset.repeat") }}</span> <input type="password" name="repeat" required maxlength="64" autocomplete="new-password"></label>
+  <p class="unit">{{ t("reset.rule") }}</p>
+  <button type="submit">{{ t("reset.submit") }}</button>
+</form>
+{% elif stage == "done" %}
+<div class="card login">
+  <p class="message ok" role="status" data-reset="done">{{ t("reset.done") }}</p>
+  <p class="unit"><a href="/admin/login">{{ t("login.submit") }}</a></p>
+</div>
+{% else %}
+<div class="card login">
+  <p class="message error" role="alert" data-reset="bad">{{ t("reset.bad") }}</p>
+  <p class="unit"><a href="/admin/forgot">{{ t("reset.ask_again") }}</a></p>
+</div>
+{% endif %}
+{% endblock %}

@@ -3,6 +3,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'ebooks/ebook.dart';
 
 /// A track counts as heard when the position got within this distance of its end. The server uses the
 /// same rule on the position reports (3 s), so the check mark shown at once agrees with the next load.
@@ -116,7 +117,11 @@ class LibraryItem {
     this.trackLabels = const [],
     this.barcode,
     this.year,
+    this.documents = const [],
   });
+
+  /// The documents of the album (sheet music, a booklet): EPUB and PDF files in its folder, read in the e-book reader.
+  final List<Ebook> documents;
 
   /// The barcode (EAN/UPC digits) of the CD or book as the server holds it; null if none is known. Looked up by [itemsWithBarcode].
   final String? barcode;
@@ -212,5 +217,6 @@ class LibraryItem {
     trackLabels: trackLabels ?? this.trackLabels,
     barcode: barcode,
     year: year,
+    documents: documents,
   );
 }

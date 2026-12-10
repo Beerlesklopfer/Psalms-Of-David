@@ -96,6 +96,7 @@ async fn env() -> Env {
         store: store.clone(),
         library: Some(library.path().to_owned()),
         cd: cd.clone(),
+        uploads: None,
     });
     Env {
         router: router(state),
@@ -239,6 +240,19 @@ async fn insert(e: &Env, n: u8) {
         u.changed = true;
     });
     e.cd.refresh_drives("", true).await;
+}
+
+/// Waits until the drive has ejected the disc of a finished rip, so that a disc put in next is not thrown out again.
+async fn wait_ejected(e: &Env) {
+    for _ in 0..200 {
+        let mut open = false;
+        e.drive.edit("/dev/fake0", |u| open = u.tray_open);
+        if open {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the disc was not ejected");
 }
 
 /// A disc whose tracks are as short as the files of the fake drive, so that a ripped CD counts as whole in the library.
@@ -1037,6 +1051,8 @@ async fn a_held_folder_inside_the_library_is_not_used() {
         held_dir(&e, id).is_dir(),
         "the files wait below the staging folder instead"
     );
+    // The first rip ejects its disc on its own; the next one goes in after that.
+    wait_ejected(&e).await;
     // A folder outside the library is used.
     let outside = tempfile::TempDir::new().unwrap();
     e.store
@@ -1047,7 +1063,7 @@ async fn a_held_folder_inside_the_library_is_not_used() {
         .await
         .unwrap();
     insert(&e, 4).await;
-    let id2 = call(
+    let r2 = call(
         &e,
         "POST",
         "/api/v1/cd/rip",
@@ -1055,9 +1071,8 @@ async fn a_held_folder_inside_the_library_is_not_used() {
         Some(rip_body("Draussen")),
     )
     .await
-    .json()["id"]
-        .as_i64()
-        .unwrap();
+    .json();
+    let id2 = r2["id"].as_i64().unwrap_or_else(|| panic!("{r2}"));
     wait_state(&e, id2, &["awaiting_approval"]).await;
     assert!(outside.path().join(format!("held-{id2}")).is_dir());
 }
@@ -1322,6 +1337,7 @@ async fn a_cd_that_cannot_be_read_waits_in_the_drive_and_a_new_try_reads_it_agai
     );
 
     // An approver may give a CD up that was read badly; the job is cancelled and says who.
+    wait_ejected(&e).await;
     insert(&e, 4).await;
     *e.drive.fail_at.lock().unwrap() = Some((3, "read"));
     let mut body = rip_body("Aufgeben");

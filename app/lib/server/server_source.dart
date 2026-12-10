@@ -10,6 +10,7 @@ import '../m3u.dart';
 import '../models.dart';
 import '../podcast_downloads.dart';
 import 'api_client.dart';
+import '../ebooks/ebook.dart';
 
 /// Where the passage of an audio Bible begins.
 class PassageHit {
@@ -455,6 +456,7 @@ Future<LoadedLibrary> loadLibrary(ApiClient api) async {
       trackLabels: trackLabelsOf[id] ?? const [],
       barcode: d['barcode'] as String?,
       year: d['year'] as int?,
+      documents: [for (final e in (d['documents'] as List? ?? const [])) ?Ebook.fromJson(e)],
       tracks: [
         for (final p in parts)
           Track(

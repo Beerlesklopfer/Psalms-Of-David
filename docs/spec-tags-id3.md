@@ -82,7 +82,7 @@ Where the standard list has the name, take it (`Rock`, `Pop`, `Classical`, `Jazz
 | Setting | Meaning |
 |---|---|
 | `placeholder_tags` | words that mark a tag as a placeholder (section 4) |
-| `audiobook_genres` | words in the genre tag that make an album an audiobook (the import of music that is really an audiobook, `move_to_audiobooks`) |
+| `audiobook_genres` | words in the genre tag that make an album an audiobook (the import of music that is really an audiobook, `move_to_audiobooks`; the other way, `move_to_music`, goes by the ids the family names, not by a word) |
 | `tree_audiobook`, `tree_music` | how the media pages group the albums (by folder, author, letter) |
 
 ## 7. Not built

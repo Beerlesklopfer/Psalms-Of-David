@@ -1070,6 +1070,12 @@ abstract class AppLocalizations {
   /// **'E-Books'**
   String get filterEbooks;
 
+  /// Heading of the documents of an album (sheet music, a booklet: PDF or EPUB files in its folder) on the album page
+  ///
+  /// In en, this message translates to:
+  /// **'Documents'**
+  String get documentsHeader;
+
   /// No description provided for @ebookNotDownloaded.
   ///
   /// In en, this message translates to:
@@ -1940,6 +1946,12 @@ abstract class AppLocalizations {
   /// **'The server did not accept the author, title or numbers.'**
   String get cdErrInvalidMeta;
 
+  /// No description provided for @cdErrDuplicateFileNames.
+  ///
+  /// In en, this message translates to:
+  /// **'Two tracks would get the same file name by the file scheme of the server. Give the tracks distinct titles or put the track number into the scheme.'**
+  String get cdErrDuplicateFileNames;
+
   /// No description provided for @cdErrPhotoLimit.
   ///
   /// In en, this message translates to:
@@ -1963,6 +1975,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The EAN/UPC is not valid (length or check digit): check the digits on the case.'**
   String get cdErrInvalidBarcode;
+
+  /// No description provided for @cdErrNoDiscogsToken.
+  ///
+  /// In en, this message translates to:
+  /// **'The server has no Discogs key, so Discogs cannot be asked. An administrator enters it in the CD import settings.'**
+  String get cdErrNoDiscogsToken;
+
+  /// No description provided for @cdErrNoCover.
+  ///
+  /// In en, this message translates to:
+  /// **'The chosen release has no picture.'**
+  String get cdErrNoCover;
 
   /// No description provided for @cdErrUnreadableFile.
   ///
@@ -3421,6 +3445,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Current PIN or password'**
   String get profilePinCurrent;
+
+  /// Under the field of the current PIN: a forgotten PIN or password is reset with a link by mail, on the sign-in page of the server in a browser (not in the app).
+  ///
+  /// In en, this message translates to:
+  /// **'Forgot your password? Reset it in the browser on the sign-in page of the server.'**
+  String get profilePinForgotHint;
 
   /// No description provided for @profilePinNew.
   ///

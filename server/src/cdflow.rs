@@ -215,6 +215,9 @@ pub enum MoveError {
     },
     /// The database or the disk failed.
     Internal,
+    /// An approved CD whose files could not be placed: the code of `finalize` (`duplicate_file_names`, `disc_exists`, `no_space`, ...)
+    /// with its status; the CD waits for approval again.
+    NotPlaced(u16, &'static str),
 }
 
 impl MoveError {
@@ -226,6 +229,7 @@ impl MoveError {
             MoveError::Invalid { .. } => "invalid_move",
             MoveError::Decided { .. } => "decided",
             MoveError::Internal => "internal",
+            MoveError::NotPlaced(_, code) => code,
         }
     }
 
@@ -235,6 +239,7 @@ impl MoveError {
             MoveError::Forbidden => 403,
             MoveError::Invalid { .. } | MoveError::Decided { .. } => 409,
             MoveError::Internal => 500,
+            MoveError::NotPlaced(status, _) => *status,
         }
     }
 }
@@ -825,7 +830,7 @@ pub async fn approve(
     let set = CdSettings::load(store).await?;
     let root = match cdimport::import_root(store, library, &ctx.kind).await {
         Ok(r) => r,
-        Err(r) => return Err(unplace(store, cd, user_id, job_id, r.1).await),
+        Err(r) => return Err(unplace(store, cd, user_id, job_id, r).await),
     };
     let mut meta = ctx.meta.clone();
     meta.allow_gaps = ctx.allow_gaps;
@@ -881,18 +886,19 @@ pub async fn approve(
             .await;
             Ok(job)
         }
-        Err(r) => Err(unplace(store, cd, user_id, job_id, r.1).await),
+        Err(r) => Err(unplace(store, cd, user_id, job_id, r).await),
     }
 }
 
-/// An approval that could not be carried out: the job waits for approval again, with the reason.
+/// An approval that could not be carried out: the job waits for approval again, with the reason, and the reason is the answer.
 async fn unplace(
     store: &Store,
     cd: &CdService,
     user_id: i64,
     job_id: i64,
-    code: &str,
+    refusal: cdimport::Refusal,
 ) -> MoveError {
+    let code = refusal.1;
     let _ = store
         .update_cd_job(
             user_id,
@@ -914,7 +920,7 @@ async fn unplace(
         code,
         "an approved CD could not be placed; it waits for approval again"
     );
-    MoveError::Internal
+    MoveError::NotPlaced(refusal.0, code)
 }
 
 /// A person rejects a held CD: its files are deleted. Of two deciders the first wins.

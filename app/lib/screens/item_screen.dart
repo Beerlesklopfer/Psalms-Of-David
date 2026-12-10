@@ -3,16 +3,28 @@
 import 'package:flutter/material.dart';
 
 import '../audio/file_formats.dart';
+import '../ebooks/ebook.dart';
+import '../ebooks/ebook_api.dart';
+import '../ebooks/ebook_controller.dart';
+import '../ebooks/ebook_ui.dart';
 import '../format.dart';
 import '../l10n/app_localizations.dart';
 import '../models.dart';
 import '../player_controller.dart';
+import '../server/server_source.dart';
 import '../widgets.dart';
 import 'cover_editor.dart';
 import 'labels_ui.dart';
 import 'hide_menu.dart';
 import 'playlists_screen.dart';
 import 'share_button.dart';
+
+/// Opens a document of the album in the reader of the e-books (loaded from the server, or the copy on this device).
+Future<void> _openDocument(BuildContext context, PlayerController p, Ebook e) {
+  final source = p.source;
+  final controller = EbookController(api: source is ServerSource ? EbookApi(source.api) : null);
+  return openEbook(context, controller, e);
+}
 
 class ItemScreen extends StatelessWidget {
   const ItemScreen({super.key, required this.book});
@@ -142,6 +154,19 @@ class ItemScreen extends StatelessWidget {
                 SectionHeader(l.discLabel(disc)),
                 for (final t in book.tracks.where((t) => t.disc == disc))
                   TrackTile(book: book, track: t),
+              ],
+              // The documents of the album (sheet music, a booklet): they open in the e-book reader.
+              if (book.documents.isNotEmpty) ...[
+                SectionHeader(l.documentsHeader),
+                for (final e in book.documents)
+                  ListTile(
+                    key: ValueKey('document-${e.id}'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(e.isPdf ? Icons.picture_as_pdf_outlined : Icons.menu_book_outlined),
+                    title: Text(e.title),
+                    subtitle: Text(e.isPdf ? 'PDF' : 'EPUB'),
+                    onTap: () => _openDocument(context, p, e),
+                  ),
               ],
               const SizedBox(height: 24),
             ],

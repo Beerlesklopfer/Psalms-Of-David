@@ -63,6 +63,10 @@ pub enum Error {
     WrongPin,
     #[error("too many wrong PINs; try again later")]
     PinLocked,
+    #[error("not an e-mail address")]
+    InvalidEmail,
+    #[error("another user has this e-mail address")]
+    EmailTaken,
     #[error("template: {0}")]
     Template(String),
     #[error("write queue stopped")]
@@ -87,6 +91,8 @@ impl Error {
             Error::LastCdApprover
         } else if message.contains("cd_rights_role") {
             Error::CdRightsRole
+        } else if message.contains("UNIQUE constraint failed: index 'profile_email'") {
+            Error::EmailTaken
         } else if message.contains("UNIQUE constraint failed: device.wg_pubkey") {
             Error::InvalidPublicKey
         } else if message.contains("device_limit_reached") {

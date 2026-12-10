@@ -133,20 +133,27 @@ struct LookupRequest {
     /// One release, to get it with the tracks of this disc (chosen from a search).
     #[serde(default)]
     release_id: Option<String>,
+    /// The EAN/UPC of the case. When MusicBrainz knows nothing of the disc and a Discogs token is set, the Discogs releases with this
+    /// barcode whose tracks fit the disc are offered (`source: discogs`).
+    #[serde(default)]
+    barcode: Option<String>,
 }
 
-/// A candidate in the words of the apps: `tracks` are the titles, `cover` is the reference for `GET /cd/cover`.
+/// A candidate in the words of the apps: `tracks` are the titles, `cover` is the reference for `GET /cd/cover`. A candidate of Discogs has
+/// no MusicBrainz id: its `release_id` is empty, the number of the release is `discogs_release`, and its cover is `discogs:<number>`.
 pub(crate) fn candidate_json(c: &musicbrainz::Candidate) -> Value {
+    let discogs = c.from_discogs.then(|| c.release_id.parse::<u64>().ok()).flatten();
     json!({
-        "release_id": c.release_id, "title": c.title, "author": c.author, "narrators": c.narrators, "credits": c.credits,
+        "release_id": if c.from_discogs { "" } else { c.release_id.as_str() }, "title": c.title, "author": c.author, "narrators": c.narrators, "credits": c.credits,
         "barcode": c.barcode, "date": c.date, "year": c.year, "language": c.language,
         "disc": c.disc, "discs_total": c.discs_total, "disc_id_matched": c.disc_id_matched,
         "tracks": c.tracks.iter().map(|t| t.title.clone()).collect::<Vec<_>>(),
         "track_details": c.tracks,
-        "cover": c.cover_available.then(|| c.release_id.clone()),
+        "cover": c.cover_available.then(|| match discogs { Some(id) => format!("discogs:{id}"), None => c.release_id.clone() }),
         "cover_available": c.cover_available,
         "audiobook": c.audiobook,
-        "source": if c.from_cd_text { "cd_text" } else { "musicbrainz" },
+        "source": if c.from_cd_text { "cd_text" } else if c.from_discogs { "discogs" } else { "musicbrainz" },
+        "discogs_release": discogs,
     })
 }
 
@@ -168,7 +175,28 @@ async fn lookup(State(s): State<ApiState>, d: Device, Json(req): Json<LookupRequ
     let candidates = if let Some(mbid) = req.release_id.as_deref() {
         cdimport::release_for(&s.store, &s.cd, &set, mbid, toc.starts_lba.len()).await?.into_iter().collect()
     } else {
-        let (_, mut found) = cdimport::lookup(&s.store, &s.cd, &set, &toc).await?;
+        let mb = cdimport::lookup(&s.store, &s.cd, &set, &toc).await;
+        // MusicBrainz gives nothing (it does not know the disc, or it is not asked for lack of a contact address) and the barcode of the
+        // case is known: Discogs, by that barcode only. Without a match the answer of MusicBrainz stands (`no_contact` too).
+        let nothing = match &mb {
+            Ok((_, found)) => found.is_empty(),
+            Err(r) => r.1 == "no_contact",
+        };
+        let mut from_discogs = Vec::new();
+        if nothing
+            && set.discogs_ready
+            && let Some(code) = req.barcode.as_deref().and_then(crate::gtin::parse)
+        {
+            match cdimport::discogs_by_barcode(&s.store, &s.cd, &set, &code, &toc).await {
+                Ok(more) => from_discogs = more,
+                Err(r) => tracing::info!(code = r.1, "CD lookup: the Discogs fallback failed"),
+            }
+        }
+        let mut found = match mb {
+            Err(_) if !from_discogs.is_empty() => Vec::new(),
+            other => other?.1,
+        };
+        found.extend(from_discogs);
         if let Some(words) = req.query.as_deref().filter(|q| !q.trim().is_empty()) {
             for c in cdimport::search(&s.store, &s.cd, &set, words).await? {
                 if !found.iter().any(|k| k.release_id == c.release_id) {
@@ -190,6 +218,13 @@ struct CoverQuery {
 
 async fn cover(State(s): State<ApiState>, d: Device, Query(q): Query<CoverQuery>) -> ApiResult<Response> {
     may_import(&s, &d).await?;
+    // The cover of a Discogs candidate: `discogs:<number of the release>`.
+    if let Some(number) = q.r#ref.strip_prefix("discogs:") {
+        let id = number.parse::<u64>().ok().filter(|n| crate::discogs::is_release_id(*n)).ok_or_else(|| err(422, "invalid_release"))?;
+        let set = CdSettings::load(&s.store).await?;
+        let (bytes, mime) = cdimport::discogs_cover(&s.store, &s.cd, &set, id).await.map_err(|r| if r.1 == "no_cover" { err(404, "not_found") } else { r.into() })?;
+        return Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=86400")], bytes).into_response());
+    }
     if !musicbrainz::is_mbid(&q.r#ref) {
         return Err(err(422, "invalid_release"));
     }

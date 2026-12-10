@@ -208,6 +208,8 @@ pub struct Candidate {
     pub audiobook: bool,
     /// The details come from the CD-Text of the disc, not from MusicBrainz (no release id, no cover).
     pub from_cd_text: bool,
+    /// The details come from Discogs (`discogs.rs`): `release_id` is the number of a Discogs release, not a MusicBrainz id.
+    pub from_discogs: bool,
 }
 
 impl Candidate {
@@ -215,6 +217,8 @@ impl Candidate {
     /// seconds). The Disc ID is the disc's own, so it counts as matched.
     pub fn from_cd_text(text: &cdrip::cdtext::CdText, numbers: &[(u32, u32)]) -> Candidate {
         let author = text.album_performer.clone().unwrap_or_default();
+        let titles: Vec<(u32, String)> = numbers.iter().map(|(n, _)| (*n, u8::try_from(*n).ok().and_then(|k| text.title_of(k)).unwrap_or_default().to_owned())).collect();
+        let disc = disc_of_titles(&titles);
         Candidate {
             release_id: String::new(),
             title: text.album_title.clone().unwrap_or_default(),
@@ -225,8 +229,8 @@ impl Candidate {
             year: None,
             barcode: None,
             language: None,
-            disc: Some(1),
-            discs_total: 1,
+            disc: Some(disc.unwrap_or(1)),
+            discs_total: disc.unwrap_or(1),
             disc_id_matched: true,
             tracks: numbers
                 .iter()
@@ -235,8 +239,25 @@ impl Candidate {
             cover_available: false,
             audiobook: false,
             from_cd_text: true,
+            from_discogs: false,
         }
     }
+}
+
+/// The number of the disc when the CD-Text titles of its tracks say it, as the makers of audiobooks often write them: `4-01`, `4-02`, ...
+/// (also `4.01`, `4/01`, `4 01`): every title is that disc number and the number of its track, and the disc number is the same in all.
+/// Anything else says nothing.
+pub fn disc_of_titles(titles: &[(u32, String)]) -> Option<u32> {
+    let mut disc = None;
+    for (number, title) in titles {
+        let (d, t) = title.trim().split_once(['-', '.', '/', ' '])?;
+        let (d, t): (u32, u32) = (d.parse().ok()?, t.parse().ok()?);
+        if t != *number || !(1..=99).contains(&d) || disc.is_some_and(|x| x != d) {
+            return None;
+        }
+        disc = Some(d);
+    }
+    disc
 }
 
 fn text(v: &Value, key: &str) -> Option<String> {
@@ -325,6 +346,7 @@ pub fn parse_release_of(release: &Value, disc_id: Option<&str>, track_count: Opt
         tracks,
         cover_available: release.get("cover-art-archive").and_then(|c| c.get("front")).and_then(Value::as_bool).unwrap_or(false),
         from_cd_text: false,
+        from_discogs: false,
     })
 }
 
@@ -349,17 +371,28 @@ impl std::fmt::Display for LookupError {
     }
 }
 
-/// What kind of service answers (the limit of one request per second applies to MusicBrainz only).
+/// What kind of service answers. MusicBrainz and Discogs each have their own limit of requests (one at a time, a little more
+/// than a second apart); the Cover Art Archive has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Service {
     MusicBrainz,
     CoverArt,
+    /// The database of Discogs (`api.discogs.com`), with the access token.
+    Discogs,
+    /// A picture of a Discogs release (`i.discogs.com`).
+    DiscogsImage,
 }
 
 /// The one place where the internet is touched. Blocking: call it from a blocking task. `Ok(None)` is a plain
 /// "not there" (404).
 pub trait Lookup: Send + Sync {
     fn get(&self, service: Service, url: &str, user_agent: &str, max_bytes: usize) -> Result<Option<Vec<u8>>, LookupError>;
+
+    /// The same with more request headers (the access token of Discogs). A fake that does not care about them keeps this default.
+    fn get_with(&self, service: Service, url: &str, user_agent: &str, headers: &[(&str, &str)], max_bytes: usize) -> Result<Option<Vec<u8>>, LookupError> {
+        let _ = headers;
+        self.get(service, url, user_agent, max_bytes)
+    }
 }
 
 /// Lets requests through at least `gap` apart, one at a time.
@@ -392,11 +425,13 @@ impl RateGate {
 /// The real thing.
 pub struct HttpLookup {
     gate: RateGate,
+    /// Discogs allows 60 requests a minute with a token; its gate is its own.
+    discogs: RateGate,
 }
 
 impl HttpLookup {
     pub fn new() -> HttpLookup {
-        HttpLookup { gate: RateGate::new(MIN_GAP) }
+        HttpLookup { gate: RateGate::new(MIN_GAP), discogs: RateGate::new(crate::discogs::MIN_GAP) }
     }
 }
 
@@ -408,16 +443,34 @@ impl Default for HttpLookup {
 
 impl Lookup for HttpLookup {
     fn get(&self, service: Service, url: &str, user_agent: &str, max_bytes: usize) -> Result<Option<Vec<u8>>, LookupError> {
-        let fetch = || crate::fetch::get_bytes(url, max_bytes, user_agent).map_err(LookupError::Failed);
+        self.get_with(service, url, user_agent, &[], max_bytes)
+    }
+
+    fn get_with(&self, service: Service, url: &str, user_agent: &str, headers: &[(&str, &str)], max_bytes: usize) -> Result<Option<Vec<u8>>, LookupError> {
+        let fetch = || crate::fetch::get_bytes_with(url, max_bytes, user_agent, headers).map_err(LookupError::Failed);
         match service {
             Service::MusicBrainz => self.gate.run(fetch),
             Service::CoverArt => fetch(),
+            Service::Discogs | Service::DiscogsImage => self.discogs.run(fetch),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_disc_number_is_read_from_titles_like_4_01() {
+        let titles = |v: &[&str]| v.iter().enumerate().map(|(i, t)| (i as u32 + 1, (*t).to_owned())).collect::<Vec<_>>();
+        assert_eq!(disc_of_titles(&titles(&["4-01", "4-02", "4-03"])), Some(4));
+        assert_eq!(disc_of_titles(&titles(&["12.01", "12.02"])), Some(12));
+        assert_eq!(disc_of_titles(&titles(&["4-01", "5-02"])), None, "one disc number");
+        assert_eq!(disc_of_titles(&titles(&["4-01", "4-03"])), None, "the second number is the track");
+        assert_eq!(disc_of_titles(&titles(&["Ouvertüre", "Akt 1"])), None);
+        assert_eq!(disc_of_titles(&titles(&["1984", "2001"])), None);
+        assert_eq!(disc_of_titles(&[]), None);
+    }
+
     use super::*;
 
     const DISCID: &str = include_str!("../tests/data/mb-discid.json");

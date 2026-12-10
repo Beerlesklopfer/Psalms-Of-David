@@ -235,3 +235,57 @@ async fn the_folders_are_read_with_the_import_and_each_person_sees_the_released_
     let back = json_of(&get(&a, &kid_t, "/api/v1/ebooks").await.2);
     assert_eq!((titles(&back), back["ebooks"][0]["progress"]["percent"].as_f64()), (vec!["Institutio".to_owned()], Some(0.6)));
 }
+
+#[tokio::test]
+async fn a_pdf_in_the_folder_of_an_album_is_a_document_of_it_seen_by_whoever_sees_the_album() {
+    if !common::audio::ffmpeg_available() {
+        eprintln!("skipped: ffmpeg is missing");
+        return;
+    }
+    let a = api().await;
+    let lib = tempfile::tempdir().unwrap();
+    let root = lib.path().join("Musik");
+    let album = root.join("Alfred/Ultimate Christmas");
+    common::audio::make_mp3(&album.join("01 Jingle Bells.mp3"), &[("artist", "Alfred"), ("album", "Ultimate Christmas")]);
+    std::fs::create_dir_all(album.join("PDF")).unwrap();
+    std::fs::write(album.join("PDF/Jingle Bells - Piano.pdf"), b"%PDF-1.4 piano").unwrap();
+    std::fs::write(album.join("readme.txt"), b"no document").unwrap();
+    a.store.save_import_criteria(&[s(&root)], RatingRule::Manual).await.unwrap();
+    a.store.unlock_import("Boss").await.unwrap();
+    a.store.run_import().await.unwrap();
+
+    let anna = a.store.create_user(NewProfile::new("Anna", Role::Member)).await.unwrap();
+    let (boss_t, anna_t) = (pair(&a, a.admin, 1).await, pair(&a, anna, 2).await);
+    let (_, _, body) = get(&a, &boss_t, "/api/v1/items").await;
+    let id = json_of(&body)[0]["id"].as_i64().unwrap_or_else(|| panic!("{}", String::from_utf8_lossy(&body)));
+    let detail = json_of(&get(&a, &boss_t, &format!("/api/v1/items/{id}")).await.2);
+    let docs = detail["documents"].as_array().unwrap();
+    assert_eq!(docs.len(), 1, "{detail}");
+    assert_eq!((docs[0]["title"].as_str(), docs[0]["format"].as_str(), docs[0]["book_id"].as_i64()), (Some("Jingle Bells - Piano"), Some("pdf"), Some(id)));
+    let doc = docs[0]["id"].as_i64().unwrap();
+    // Not one of the e-books of the e-book folders.
+    assert_eq!(titles(&json_of(&get(&a, &boss_t, "/api/v1/ebooks").await.2)), Vec::<String>::new());
+    assert!(a.store.all_ebooks().await.unwrap().is_empty());
+
+    // The album is not released: Anna sees neither it nor its document; released, she reads it.
+    assert_eq!(get(&a, &anna_t, &format!("/api/v1/ebooks/{doc}/file")).await.0, StatusCode::NOT_FOUND);
+    a.store.release_book(id, 0).await.unwrap();
+    let (status, mime, body) = get(&a, &anna_t, &format!("/api/v1/ebooks/{doc}/file")).await;
+    assert_eq!((status, mime.as_str(), body.as_slice()), (StatusCode::OK, "application/pdf", b"%PDF-1.4 piano".as_slice()));
+    assert_eq!(put(&a, &anna_t, &format!("/api/v1/ebooks/{doc}/progress"), json!({ "locator": "pdf:3", "percent": 0.5, "read_at": 10 })).await, StatusCode::NO_CONTENT);
+    let detail = json_of(&get(&a, &anna_t, &format!("/api/v1/items/{id}")).await.2);
+    assert_eq!(detail["documents"][0]["progress"]["locator"].as_str(), Some("pdf:3"));
+
+    // The album moves (a rename by its tags): the document goes with it and keeps its id and the place read.
+    let moved = root.join("Alfred/Ultimate Christmas Solos");
+    std::fs::rename(&album, &moved).unwrap();
+    a.store.rename_book(id, "Alfred/Ultimate Christmas Solos", "Alfred", "Ultimate Christmas Solos").await.unwrap();
+    a.store.run_import().await.unwrap();
+    let detail = json_of(&get(&a, &anna_t, &format!("/api/v1/items/{id}")).await.2);
+    assert_eq!((detail["documents"][0]["id"].as_i64(), detail["documents"][0]["progress"]["locator"].as_str()), (Some(doc), Some("pdf:3")), "{detail}");
+
+    // The file is gone: the document is not listed any more.
+    std::fs::remove_dir_all(moved.join("PDF")).unwrap();
+    a.store.run_import().await.unwrap();
+    assert!(json_of(&get(&a, &anna_t, &format!("/api/v1/items/{id}")).await.2)["documents"].as_array().unwrap().is_empty());
+}

@@ -29,6 +29,8 @@ pub struct McpState {
     pub library: Option<PathBuf>,
     /// The CD import of the server (drive, jobs): the same service the web form and the API use.
     pub cd: crate::cdimport::CdService,
+    /// The upload queue, where a data CD is read into (`cd_read_files`); `None` where there is none (tests of other tools).
+    pub uploads: Option<crate::upload::Uploads>,
 }
 
 pub fn router(state: McpState) -> Router {
@@ -156,7 +158,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "get_album",
-            "description": "One album with its barcode (EAN/UPC, null if none) and its tracks (id, disc, number, title, file, format, codec, mime, sample_rate, channels) and the folder picture, if any.",
+            "description": "One album with its barcode (EAN/UPC, null if none) and its tracks (id, disc, number, title, file, format, codec, mime, sample_rate, channels) and the folder picture, if any; documents are the e-books (EPUB, PDF: sheet music, a booklet) that lie in its folder, read in the e-book reader of the app by whoever sees the album.",
             "inputSchema": { "type": "object", "properties": { "id": id }, "required": ["id"] }
         },
         {
@@ -215,9 +217,22 @@ fn tool_list() -> Value {
             "inputSchema": { "type": "object", "properties": { "id": id, "url": { "type": "string", "description": "https:// address of the picture" } }, "required": ["id", "url"] }
         },
         {
+            "name": "set_cover_from_discogs",
+            "description": "Makes the picture of a Discogs release the cover of an album, as set_cover_from_url does: the primary picture of the release (else the first), JPEG or PNG, made smaller to the cover size of the CD import settings if it is larger, becomes the picture file of the folder (cover.jpg or cover.png, replacing other cover files) and is embedded in every track. release is the number of the release on Discogs (www.discogs.com/release/<number>). Refused without the Discogs token of the CD import settings, for a release Discogs does not have, and for a release without a picture. Needs a token that may write.",
+            "inputSchema": { "type": "object", "properties": { "id": id, "release": { "type": "integer", "description": "The number of the Discogs release" } }, "required": ["id", "release"] }
+        },
+        {
             "name": "cd_drive",
-            "description": "The CD drives of the server: device, tray, medium, Disc ID, the tracks with their length in seconds, the total minutes, whether a rip runs, whether the CD is in the library already or an interrupted rip waits, and the MusicBrainz releases for the disc (title, author, tracks, release id) with the status of the lookup (ok, cd_text, no_contact, no_match, lookup_failed). Status cd_text: the disc carries a full CD-Text (album, performer, every title, written by its maker); the one candidate is that text (source cd_text, no release id, no cover), MusicBrainz is not asked for this CD at all, and cd_rip should take these details as they are (a cover can be set afterwards with set_cover_from_url). Only certain matches are listed: releases with a disc of exactly this Disc ID (disc_id_matched true), or the CD-Text. Releases with merely similar track lengths are not looked for (the owner wants no guesses); with no match the list is empty, and the details come from the photos of the case (get_photos) or from a search by words (a release found so has no tracks until cd_rip is given its release id). drives[].resume is an interrupted rip of the disc: tracks_done are the tracks a new start takes over (read and encoded), tracks_unconfirmed those of them read only once, which a new start reads a second time; so a track the job shows as failed (its second reading was cut off) can be in tracks_done. The resume folder keeps no details that a new start would use: author, title and track titles come from the new start. Read only. Needs a token made by a profile that may put in CDs.",
-            "inputSchema": { "type": "object", "properties": {} }
+            "description": "The CD drives of the server: device, tray, medium, Disc ID, the tracks with their length in seconds, the total minutes, whether a rip runs, whether the CD is in the library already or an interrupted rip waits, and the MusicBrainz releases for the disc (title, author, tracks, release id) with the status of the lookup (ok, cd_text, discogs, no_contact, no_match, lookup_failed). Status discogs: MusicBrainz knows nothing of the disc, barcode (the EAN/UPC of the case, read from the photos) was given and the Discogs token is set; the candidates are the Discogs releases with exactly that barcode that have a disc of as many tracks as this one, each length within 5 seconds where Discogs gives one (source discogs, discogs_release is the number of the release, release_id is empty; give discogs_release to cd_rip for the cover). Discogs is never searched by title or artist by itself, and nothing is asked without a barcode or without the token (lookup.discogs_token_set). Status cd_text: the disc carries a full CD-Text (album, performer, every title, written by its maker); the one candidate is that text (source cd_text, no release id, no cover), MusicBrainz is not asked for this CD at all, and cd_rip should take these details as they are; with the barcode of the case given to cd_rip and the Discogs token set, the rip takes the cover of the one Discogs release with that barcode whose disc fits (else a cover can be set afterwards with set_cover_from_url). Only certain matches are listed: releases with a disc of exactly this Disc ID (disc_id_matched true), or the CD-Text. Releases with merely similar track lengths are not looked for (the owner wants no guesses); with no match the list is empty, and the details come from the photos of the case (get_photos) or from a search by words (a release found so has no tracks until cd_rip is given its release id). drives[].resume is an interrupted rip of the disc: tracks_done are the tracks a new start takes over (read and encoded), tracks_unconfirmed those of them read only once, which a new start reads a second time; so a track the job shows as failed (its second reading was cut off) can be in tracks_done. The resume folder keeps no details that a new start would use: author, title and track titles come from the new start. Read only. Needs a token made by a profile that may put in CDs.",
+            "inputSchema": { "type": "object", "properties": { "barcode": { "type": "string", "description": "The EAN/UPC of the case (from the photos): asks Discogs by this barcode when MusicBrainz knows nothing of the disc" } } }
+        },
+        {
+            "name": "cd_read_files",
+            "description": "Reads a data CD (an MP3 CD: audio files in folders, no audio tracks; cd_drive shows its medium as other) into the library, as the button of the CD page does: the server reads the ISO 9660 file system itself (long names from Rock Ridge or Joliet; UDF is not read), copies the audio files, pictures and documents with their folders into the upload queue, and the queue files them by their tags like a dropped folder (and the documents, EPUB and PDF, which become documents of the album; other files are left out). kind is audiobook (default) or music. The copying runs in the background; the result names the upload job. Refused without a data CD, while a CD is being read, without audio files on it or without room. Needs a token made by a profile that may put in CDs and that may write.",
+            "inputSchema": { "type": "object", "properties": {
+                "kind": { "type": "string", "enum": ["audiobook", "music"] },
+                "device": { "type": "string", "description": "The drive; without it the one of the settings" }
+            } }
         },
         {
             "name": "cd_rip",
@@ -231,6 +246,7 @@ fn tool_list() -> Value {
                 "narrator": { "type": "string", "description": "Narrator (audiobooks)" },
                 "kind": { "type": "string", "enum": ["audiobook", "music"], "description": "Default: the setting of the CD import" },
                 "mbid": { "type": "string", "description": "MusicBrainz release id (from cd_drive), for the cover" },
+                "discogs_release": { "type": "integer", "description": "The number of a Discogs release (from cd_drive, source discogs), for the cover: its primary picture, else the first, fetched with the Discogs token of the settings when the rip ends; without barcode its EAN goes into the tags. mbid and cover_photo win over it. The dry run names it as the cover (Discogs release <number>)" },
                 "year": { "type": "integer", "description": "Year of the release (four digits, from the cover or from cd_drive), written into the tags of every file" },
                 "cover_photo": { "type": "integer", "description": "The number of a photo of this disc (get_photos) that becomes the cover: the front of the case" },
                 "force": { "type": "boolean", "description": "Import although the CD is in the library already (refusal disc_present): a new copy beside the old one, nothing is overwritten. For a CD that was filed wrongly: rip it again with force, then put the old album aside with quarantine_duplicates (dry run first). Default false" },
@@ -269,6 +285,14 @@ fn tool_list() -> Value {
             } }
         },
         {
+            "name": "move_to_music",
+            "description": "The other way of move_to_audiobooks: moves albums that the import took for audiobooks but are music (an oratorio, a musical) to <music folder>/<artist>/<title>, named by their tags (AlbumArtist, else TrackArtist; AlbumTitle), and makes them music. The whole folder moves, discs included. The id stays, so listening progress, releases and owner stay; the narrator goes (music has none). Only the albums named in ids. Without dry_run=false it only reports what would move (the default). Moving needs a token that may write.",
+            "inputSchema": { "type": "object", "properties": {
+                "ids": { "type": "array", "items": { "type": "integer" }, "description": "The albums that are music" },
+                "dry_run": { "type": "boolean", "description": "true by default; false moves the folders" }
+            }, "required": ["ids"] }
+        },
+        {
             "name": "find_duplicates",
             "description": "Finds books that look like the same work twice: the same title (without CD numbers, case or brackets), one title inside another, or the same recording (the same number of tracks, each of the same length within a second) under another title. Each group says whether the author, the running time, the title and the tracks agree (same_author, same_length, same_title, same_tracks) and so whether it is certain or possible. Same tracks can be wanted on purpose: then use ignore. Nothing is removed; the owner decides which copy stays.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -288,7 +312,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "merge_albums",
-            "description": "Puts albums together as the CDs of one work. The CD number of every album is what its tag `DiscNumber` says (`TPOS`, `2/4`); `discs` overrides it with numbers you give (one for every album of `ids`), and an album without a number counts by its place in `ids`. The number is then written into the tag of every file, so it stays. `discs_total` (else `DiscTotal` of the tags) says how many CDs the work has, also written into the files: the list then shows that a CD is missing. The first album remains (its id, listening progress, owner); the others go into it; the folders become `<folder above the first album>/<Title>/CD n`. Title and author default to the first album's, the title without the number at its end. Without dry_run=false it only lists what would happen (the default). Needs a token that may write.",
+            "description": "Puts albums together as the CDs of one work. The CD number of every album is what its tag `DiscNumber` says (`TPOS`, `2/4`); `discs` overrides it with numbers you give (one for every album of `ids`), and an album without a number counts by its place in `ids`. The number is then written into the tag of every file, so it stays. `discs_total` (else `DiscTotal` of the tags) says how many CDs the work has, also written into the files: the list then shows that a CD is missing. The first album remains (its id, listening progress, owner); the others go into it; the folders become `<folder above the first album>/<Title>/CD n`. A first album that has CDs already stays where and as it is, and the others go into its folder as further CDs (each needs a number the work does not have yet; an album of one CD may lie in a folder `CD n` of its own, and may be music: it becomes a part of the work). Title and author default to the first album's, the title without the number at its end. Without dry_run=false it only lists what would happen (the default). Needs a token that may write.",
             "inputSchema": { "type": "object", "properties": { "ids": { "type": "array", "items": { "type": "integer" }, "description": "The albums, first CD first" }, "discs": { "type": "array", "items": { "type": "integer" }, "description": "The CD number of each album of ids" }, "discs_total": { "type": "integer", "description": "How many CDs the work has" }, "title": { "type": "string" }, "author": { "type": "string" }, "dry_run": { "type": "boolean", "description": "true by default; false moves the folders and writes the tags" } }, "required": ["ids"] }
         },
         {
@@ -427,7 +451,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "move_albums",
-            "description": "Moves a whole branch of the filing: every album whose place is `from` or lies below it goes to the same place below `to`, for example from=JÖRG/MP3-I to=JÖRG puts JÖRG/MP3-I/Reinhard Mey/Ikarus at JÖRG/Reinhard Mey/Ikarus. Places are written as list_albums and get_album show the folder: below the import folder, with /; an empty `to` is the import folder itself. The ids stay, so listening progress, releases and owners stay; the folders left empty are removed. Without dry_run=false it only lists the moves (the default). An album whose new place exists, or that the server may not write, stays and says why. Needs a token that may write.",
+            "description": "Moves a whole branch of the filing: every album whose place is `from` or lies below it goes to the same place below `to`, for example from=JÖRG/MP3-I to=JÖRG puts JÖRG/MP3-I/Reinhard Mey/Ikarus at JÖRG/Reinhard Mey/Ikarus. Places are written as list_albums and get_album show the folder: below the import folder, with /; an empty `to` is the import folder itself. The ids stay, so listening progress, releases and owners stay; the folders left empty are removed. A place inside the audiobook folder makes the album an audiobook, a place in the music folder outside it makes it music. Without dry_run=false it only lists the moves (the default). An album whose new place exists, or that the server may not write, stays and says why. Needs a token that may write.",
             "inputSchema": { "type": "object", "properties": { "from": { "type": "string", "description": "The place to move, e.g. JÖRG/MP3-I" }, "to": { "type": "string", "description": "Where it goes, e.g. JÖRG; empty: the import folder" }, "dry_run": { "type": "boolean", "description": "true by default; false moves the folders" } }, "required": ["from"] }
         },
         {
@@ -511,7 +535,7 @@ async fn prompt_of(s: &McpState) -> String {
 }
 
 /// The tools that change files; a token that may only read cannot use them.
-const WRITING_TOOLS: [&str; 32] = ["photo_upload_link", "set_cover_from_photo", "discard_photos", "cd_rip", "hide_albums", "edit_blacklist", "merge_albums", "set_discs_total", "set_labels", "set_track_labels", "set_feed_labels", "move_albums", "set_owner", "assign_owners", "release_albums", "edit_podcasts", "edit_stations", "edit_playlists", "upgrade_to_id3v2", "rename_album", "edit_genres", "set_genre", "remove_empty_folders", "set_recommended_age", "set_tags", "set_cover_from_folder", "set_cover_from_url", "move_to_audiobooks", "quarantine_duplicates", "set_description", "ignore", "unignore"];
+const WRITING_TOOLS: [&str; 35] = ["photo_upload_link", "set_cover_from_photo", "set_cover_from_discogs", "discard_photos", "cd_rip", "hide_albums", "edit_blacklist", "merge_albums", "set_discs_total", "set_labels", "set_track_labels", "set_feed_labels", "move_albums", "set_owner", "assign_owners", "release_albums", "edit_podcasts", "edit_stations", "edit_playlists", "upgrade_to_id3v2", "rename_album", "edit_genres", "set_genre", "remove_empty_folders", "set_recommended_age", "set_tags", "set_cover_from_folder", "set_cover_from_url", "move_to_audiobooks", "move_to_music", "cd_read_files", "quarantine_duplicates", "set_description", "ignore", "unignore"];
 
 /// A sample call of a tool, for `help_for`.
 fn example_of(tool: &str) -> Value {
@@ -520,6 +544,7 @@ fn example_of(tool: &str) -> Value {
         "get_album" | "get_tags" | "set_cover_from_folder" => json!({ "id": 12 }),
         "set_tags" => json!({ "id": 12, "dry_run": true, "fields": { "AlbumTitle": "Back to the Street" } }),
         "set_cover_from_url" => json!({ "id": 12, "url": "https://example.org/cover.jpg" }),
+        "set_cover_from_discogs" => json!({ "id": 12, "release": 1234567 }),
         "get_photos" => json!({}),
         "photo_tasks" => json!({}),
         "set_cover_from_photo" => json!({ "id": 12, "photo": 1 }),
@@ -566,6 +591,8 @@ fn example_of(tool: &str) -> Value {
         "quarantine_duplicates" => json!({ "ids": [152], "dry_run": true }),
         "find_duplicates" => json!({}),
         "move_to_audiobooks" => json!({ "dry_run": true }),
+        "move_to_music" => json!({ "ids": [282], "dry_run": true }),
+        "cd_read_files" => json!({ "kind": "music" }),
         _ => json!({}),
     }
 }
@@ -818,9 +845,11 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
             let own = s.store.track_labels().await.map_err(db)?;
             let tracks: Vec<Value> = album.tracks.iter().map(|(t, _)| json!({ "track": t.id, "disc": t.disc, "number": t.number, "title": t.title, "file": t.file, "labels": own.get(&t.id).cloned().unwrap_or_default(), "format": t.format, "codec": t.codec, "mime": crate::audioformat::mime_or_guess(&t.mime_type, &t.file), "sample_rate": t.sample_rate, "channels": t.channels })).collect();
             let picture = album.dir.as_deref().and_then(folder_picture);
+            let documents: Vec<Value> = s.store.all_book_documents(id).await.map_err(db)?.iter().map(|e| json!({ "ebook": e.id, "format": e.format, "title": e.title, "author": e.author, "size_bytes": e.size_bytes })).collect();
             Ok(json!({
                 "id": id, "kind": album.row.kind, "title": album.row.title, "author": album.row.author,
                 "narrator": album.row.narrator, "barcode": album.row.barcode, "owner": album.row.owner, "description": album.row.description, "folder": album.folder, "folder_picture": picture, "tracks": tracks,
+                "documents": documents,
                 "photos": s.cd.photos.list(&crate::photos::Owner::Album(id)),
             }))
         }
@@ -959,6 +988,26 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
             s.store.rescan_soon();
             Ok(json!({ "embedded_in": count }))
         }
+        "cd_read_files" => {
+            let user = cd_admin(s, token).await?;
+            if !token.can_write {
+                return Err("this token may only read".into());
+            }
+            let uploads = s.uploads.as_ref().ok_or("there is no upload queue on this server")?;
+            let kind = args.get("kind").and_then(Value::as_str).unwrap_or("audiobook");
+            let device = args.get("device").and_then(Value::as_str).unwrap_or("");
+            match crate::datacd::start(&s.store, &s.cd, uploads, device, user, kind).await {
+                Ok(job) => {
+                    tracing::info!(token = %token.name, job, kind, "MCP: data CD being read");
+                    Ok(json!({ "started": true, "upload_job": job, "kind": kind, "reading": crate::datacd::reading() }))
+                }
+                Err(code) => {
+                    let key = format!("cd.err.{code}");
+                    let text = crate::admin::messages::EN.iter().find(|(k, _)| *k == key).map_or(code, |(_, v)| *v);
+                    Err(format!("{code}: {text}"))
+                }
+            }
+        }
         "cd_drive" => {
             cd_admin(s, token).await?;
             let set = crate::cd_settings::CdSettings::load(&s.store).await.map_err(db)?;
@@ -968,18 +1017,40 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
             let (states, mode) = s.cd.drives.snapshot();
             // The releases of MusicBrainz for the disc that will be ripped (the same drive `cd_rip` takes).
             let chosen = crate::cdrive::pick_drive(&states, &set.device).filter(|d| d.medium == crate::cdrive::Medium::Audio && d.tray == crate::cdrive::Tray::Closed);
+            let barcode = match text("barcode").filter(|b| !b.trim().is_empty()) {
+                None => None,
+                Some(b) => Some(crate::gtin::parse(&b).ok_or("barcode: not a valid EAN/UPC (8, 12, 13 or 14 digits with a correct check digit)")?),
+            };
             let (status, candidates) = match chosen.as_ref().and_then(|d| d.table.as_ref()) {
                 None => ("no_disc", Vec::new()),
-                Some(toc) => match crate::cdimport::lookup(&s.store, &s.cd, &set, toc).await {
-                    Ok((_, found)) if found.first().is_some_and(|c| c.from_cd_text) => ("cd_text", found.iter().map(crate::api_cd::candidate_json).collect()),
-                    Ok((_, found)) if found.is_empty() => ("no_match", Vec::new()),
-                    Err(r) if r.1 == "no_contact" => ("no_contact", Vec::new()),
-                    Ok((_, found)) => ("ok", found.iter().map(crate::api_cd::candidate_json).collect()),
-                    Err(r) => {
-                        tracing::info!(code = r.1, "MCP cd_drive: lookup failed");
-                        ("lookup_failed", Vec::new())
+                Some(toc) => {
+                    let mb = crate::cdimport::lookup(&s.store, &s.cd, &set, toc).await;
+                    // MusicBrainz gives nothing (it does not know the disc, or it is not asked for lack of a contact address): Discogs by the
+                    // barcode of the case, if there is one and a token.
+                    let nothing = match &mb {
+                        Ok((_, found)) => found.is_empty(),
+                        Err(r) => r.1 == "no_contact",
+                    };
+                    let fallback = match barcode.as_deref().filter(|_| nothing && set.discogs_ready) {
+                        Some(code) => Some(crate::cdimport::discogs_by_barcode(&s.store, &s.cd, &set, code, toc).await),
+                        None => None,
+                    };
+                    match (mb, fallback) {
+                        (_, Some(Ok(more))) if !more.is_empty() => ("discogs", more.iter().map(crate::api_cd::candidate_json).collect()),
+                        (_, Some(Err(r))) => {
+                            tracing::info!(code = r.1, "MCP cd_drive: Discogs lookup failed");
+                            ("lookup_failed", Vec::new())
+                        }
+                        (Ok((_, found)), _) if found.first().is_some_and(|c| c.from_cd_text) => ("cd_text", found.iter().map(crate::api_cd::candidate_json).collect()),
+                        (Ok((_, found)), _) if found.is_empty() => ("no_match", Vec::new()),
+                        (Ok((_, found)), _) => ("ok", found.iter().map(crate::api_cd::candidate_json).collect()),
+                        (Err(r), _) if r.1 == "no_contact" => ("no_contact", Vec::new()),
+                        (Err(r), _) => {
+                            tracing::info!(code = r.1, "MCP cd_drive: lookup failed");
+                            ("lookup_failed", Vec::new())
+                        }
                     }
-                },
+                }
             };
             let minutes = chosen.as_ref().map(|d| (f64::from(d.seconds) / 60.0 * 10.0).round() / 10.0);
             Ok(json!({
@@ -987,7 +1058,7 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
                 "disc": chosen.as_ref().map(|d| json!({ "device": d.device, "disc_id": d.disc_id, "tracks": d.track_list.iter().map(|t| json!({ "number": t.number, "seconds": t.seconds })).collect::<Vec<_>>(), "total_minutes": minutes,
                     // Photos of the case that a person took with the app: read them with get_photos.
                     "photos": d.disc_id.as_ref().map(|id| s.cd.photos.list(&crate::photos::Owner::Disc(id.clone()))).unwrap_or_default() })),
-                "lookup": { "status": status, "contact_set": set.lookup_ready, "candidates": candidates },
+                "lookup": { "status": status, "contact_set": set.lookup_ready, "discogs_token_set": set.discogs_ready, "candidates": candidates },
             }))
         }
         "cd_rip" => {
@@ -1073,6 +1144,10 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
                 narrator: text("narrator").map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()),
                 year,
                 mbid: text("mbid").map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()),
+                discogs_release: match args.get("discogs_release") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(v.as_u64().filter(|n| crate::discogs::is_release_id(*n)).ok_or("discogs_release must be the number of a Discogs release")?),
+                },
                 barcode: text("barcode").map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()),
                 cover_photo: match args.get("cover_photo") {
                     None | Some(Value::Null) => None,
@@ -1148,24 +1223,36 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
             let id = int("id").ok_or("id is required")?;
             let url = text("url").ok_or("url is required")?;
             let album = Album::load(s, id).await?;
-            let dir = album.dir.clone().ok_or("the folder of the album is not known")?;
             let fetched = url.clone();
             let (mime, bytes) = tokio::task::spawn_blocking(move || crate::fetch::download_image(&fetched, crate::tags::MAX_COVER_BYTES)).await.map_err(|e| e.to_string())??;
             if mime == "image/webp" {
                 return Err("WebP is not accepted as a cover; use a JPEG or PNG address".into());
             }
-            let files: Vec<PathBuf> = album.tracks.iter().map(|(_, p)| p.clone()).collect();
-            let need = (bytes.len() as u64).saturating_mul(files.len() as u64 + 1);
-            if !crate::diskspace::fits(&files[0], need, crate::diskspace::reserve(&s.store).await) {
-                return Err("not enough free space on the disk".into());
+            put_cover(s, token, &album, bytes, mime, &url).await
+        }
+        "set_cover_from_discogs" => {
+            if !token.can_write {
+                return Err("this token may only read".into());
             }
-            let count = files.len();
-            let size = bytes.len();
-            let (name, embedded, first_error) = tokio::task::spawn_blocking(move || crate::api::replace_cover(&dir, &files, &bytes, mime)).await.map_err(|e| e.to_string())??;
-            tracing::info!(token = %token.name, album = id, %url, bytes = size, files = count, embedded, "cover fetched from an address");
-            s.store.log_tag_change(&token.name, id, name, "Picture", "", &url).await.map_err(db)?;
-            s.store.rescan_soon();
-            Ok(json!({ "folder_file": name, "bytes": size, "type": mime, "embedded_in": embedded, "of_files": count, "first_embed_error": first_error }))
+            let id = int("id").ok_or("id is required")?;
+            let release = match args.get("release") {
+                Some(v) => v.as_u64().filter(|n| crate::discogs::is_release_id(*n)).ok_or("release must be the number of a Discogs release")?,
+                None => return Err("release is required: the number of the Discogs release".into()),
+            };
+            let album = Album::load(s, id).await?;
+            let set = crate::cd_settings::CdSettings::load(&s.store).await.map_err(db)?;
+            let (bytes, mime) = crate::cdimport::discogs_cover(&s.store, &s.cd, &set, release).await.map_err(|r| {
+                let why = match r.1 {
+                    "no_discogs_token" => "there is no Discogs token in the CD import settings, so Discogs is not asked".to_owned(),
+                    "not_found" => format!("Discogs has no release {release}"),
+                    "no_cover" => format!("the Discogs release {release} has no picture"),
+                    "bad_cover" => "the picture of the release is not a JPEG or PNG, or too large".to_owned(),
+                    "lookup_failed" => "Discogs could not be reached or gave an answer that could not be read".to_owned(),
+                    other => format!("the cover could not be fetched ({other})"),
+                };
+                format!("{}: {why}", r.1)
+            })?;
+            put_cover(s, token, &album, bytes, mime, &format!("Discogs release {release}")).await
         }
         "photo_tasks" => {
             let set = crate::cd_settings::CdSettings::load(&s.store).await.map_err(db)?;
@@ -1314,10 +1401,15 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
                 // The numbers go into the files first (they stay there), then the folders move and the library follows.
                 for p in &plans {
                     let album = Album::load(s, p.id).await?;
-                    let files: Vec<PathBuf> = album.tracks.iter().map(|(_, f)| f.clone()).collect();
+                    // A CD in a folder of its own: only the files there (an album of several CDs comes with one plan for each).
+                    let files: Vec<PathBuf> = album.tracks.iter().map(|(_, f)| f.clone()).filter(|f| p.inner.as_ref().is_none_or(|i| f.starts_with(&p.from) && f.parent().and_then(|d| d.file_name()).is_some_and(|n| n.to_string_lossy() == *i))).collect();
                     let disc = p.disc.unwrap_or(1);
                     // Title and author go in too: the next import reads them from the files, and the work is called by its own title, not by the one of a CD.
-                    let mut changes: Vec<(String, Vec<String>)> = vec![("DiscNumber".to_owned(), vec![disc.to_string()]), ("AlbumTitle".to_owned(), vec![p.title.clone()]), ("AlbumArtist".to_owned(), vec![p.author.clone()])];
+                    let mut changes: Vec<(String, Vec<String>)> = vec![("AlbumTitle".to_owned(), vec![p.title.clone()]), ("AlbumArtist".to_owned(), vec![p.author.clone()])];
+                    // The album that stays keeps the numbers of its CDs.
+                    if !p.stays {
+                        changes.push(("DiscNumber".to_owned(), vec![disc.to_string()]));
+                    }
                     if let Some(t) = total {
                         changes.push(("DiscTotal".to_owned(), vec![t.to_string()]));
                     }
@@ -2323,13 +2415,18 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
             let groups = s.store.duplicate_groups().await.map_err(db)?;
             Ok(json!({ "groups": groups.len(), "duplicates": groups, "ignored_by_rules": rules.iter().filter(|r| r.what == crate::ignore::DUPLICATE || r.what == crate::ignore::ALL).count() }))
         }
-        "move_to_audiobooks" => {
+        "move_to_audiobooks" | "move_to_music" => {
+            let to_music = name == "move_to_music";
             let dry = args.get("dry_run").and_then(Value::as_bool).unwrap_or(true);
             if !dry && !token.can_write {
                 return Err("this token may only read".into());
             }
             let ids: Option<Vec<i64>> = args.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect());
-            let plans = crate::relocate::plan(&s.store, s.library.as_deref(), ids.as_deref()).await?;
+            let plans = if to_music {
+                crate::relocate::plan_to_music(&s.store, s.library.as_deref(), ids.as_deref().unwrap_or_default()).await?
+            } else {
+                crate::relocate::plan(&s.store, s.library.as_deref(), ids.as_deref()).await?
+            };
             let mut albums: Vec<Value> = plans
                 .iter()
                 .map(|p| json!({ "id": p.id, "book": p.keep, "genre": p.genre, "author": p.author, "title": p.title, "disc": p.disc, "from": p.from, "to": p.to, "problem": p.problem }))
@@ -2350,7 +2447,7 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
                             Ok(()) => {
                                 moved += 1;
                                 entry["moved"] = json!(true);
-                                tracing::info!(token = %token.name, album = p.id, book, from = %p.from.display(), to = %p.to.display(), "album moved to the audiobooks");
+                                tracing::info!(token = %token.name, album = p.id, book, from = %p.from.display(), to = %p.to.display(), to_music, "album moved");
                                 s.store.log_tag_change(&token.name, p.id, "", "Folder", &p.from.display().to_string(), &p.to.display().to_string()).await.map_err(db)?;
                             }
                             Err(e) => {
@@ -2407,6 +2504,27 @@ async fn call(s: &McpState, token: &McpToken, name: &str, args: &Value) -> Resul
         }
         other => Err(format!("unknown tool {other}")),
     }
+}
+
+/// Makes a picture the cover of an album: the picture file of its folder (replacing other cover files) and embedded in every track.
+/// `source` is what the change log names as the new value (the address, the release).
+async fn put_cover(s: &McpState, token: &McpToken, album: &Album, bytes: Vec<u8>, mime: &'static str, source: &str) -> Result<Value, String> {
+    let db = |e: crate::Error| format!("database error: {e}");
+    let id = album.row.id;
+    let dir = album.dir.clone().ok_or("the folder of the album is not known")?;
+    let files: Vec<PathBuf> = album.tracks.iter().map(|(_, p)| p.clone()).collect();
+    let first = files.first().ok_or("the album has no tracks")?;
+    let need = (bytes.len() as u64).saturating_mul(files.len() as u64 + 1);
+    if !crate::diskspace::fits(first, need, crate::diskspace::reserve(&s.store).await) {
+        return Err("not enough free space on the disk".into());
+    }
+    let count = files.len();
+    let size = bytes.len();
+    let (name, embedded, first_error) = tokio::task::spawn_blocking(move || crate::api::replace_cover(&dir, &files, &bytes, mime)).await.map_err(|e| e.to_string())??;
+    tracing::info!(token = %token.name, album = id, source, bytes = size, files = count, embedded, "cover set");
+    s.store.log_tag_change(&token.name, id, name, "Picture", "", source).await.map_err(db)?;
+    s.store.rescan_soon();
+    Ok(json!({ "folder_file": name, "bytes": size, "type": mime, "embedded_in": embedded, "of_files": count, "first_embed_error": first_error }))
 }
 
 /// An album with the real files of its tracks.

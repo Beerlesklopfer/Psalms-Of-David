@@ -5,7 +5,7 @@
   <h2>{{ t("cd.drive.title") }}</h2>
   {# While a disc is being read, nothing may reach the drive or the MusicBrainz lookup that goes with it. #}
   {% set busy = drive.busy %}
-  {% if drive.rip_error == "resume_mismatch" %}<p class="message" role="status">{{ t("cd.err.resume_mismatch") }}</p>
+  {% if drive.rip_error == "resume_mismatch" or drive.rip_error == "data_started" %}<p class="message" role="status">{{ t("cd.err." ~ drive.rip_error) }}</p>
   {% elif drive.rip_error %}<p class="message error" role="alert">{{ t("cd.err." ~ drive.rip_error) }} ({{ drive.rip_error }}){% if drive.taken %} {{ t("cd.list.taken") }} {{ drive.taken }}{% endif %}</p>{% endif %}
   {% if not drive.drives %}
   <p class="unit">{{ t("cd.drive.none") }}</p>
@@ -22,6 +22,19 @@
     {% elif d.medium == "other" %}{{ t("cd.drive.other") }}
     {% else %}{{ t("cd.drive.not_ready") }}{% endif %}
   </p>
+  {# A data CD: its audio files (an MP3 CD) go into the upload queue and are filed by their tags. #}
+  {% for r in drive.data_reading if r.device == d.device %}
+  <p class="unit" role="status">{{ t("cd.data.reading") | replace("{label}", r.label) | replace("{n}", r.done) | replace("{m}", r.total) }}</p>
+  {% if r.total %}<progress value="{{ r.done }}" max="{{ r.total }}"></progress>{% endif %}
+  {% endfor %}
+  {% if d.device not in drive.data_reading_devices and d.medium == "other" and d.tray == "closed" and not d.ripping and not d.denied and drive.can_insert %}
+  <form method="post" action="/admin/rpc/cd.read_files" hx-post="/admin/rpc/cd.read_files" hx-target="#cd-drive" hx-swap="outerHTML" hx-disabled-elt="find button" class="inline cd-data-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="device" value="{{ d.device }}">
+    <label class="field"><select name="kind"><option value="audiobook">{{ t("upload.kind.audiobook") }}</option><option value="music">{{ t("upload.kind.music") }}</option></select><span class="raised">{{ t("upload.kind") }}</span></label>
+    <button type="submit" class="btn">{{ icon("import") }}<span>{{ t("cd.data.read") }}</span></button>
+  </form>
+  <p class="unit">{{ t("cd.data.hint") }}</p>
+  {% endif %}
   {% endfor %}
 
   {% if drive.rip %}
@@ -140,19 +153,42 @@
     <h3>{% if drive.cd_text %}{{ t("cd.drive.cd_text") }}{% else %}{{ t("cd.drive.candidates") }}{% endif %}</h3>
     <ul class="cd-candidates">
       {% for c in drive.candidates %}
-      <li>{{ c.author }}: {{ c.title }}{% if c.audiobook %} ({{ t("cd.opt.audiobook") }}){% endif %}{% if c.disc %}, {{ t("cd.col.disc") }} {{ c.disc }} / {{ c.discs_total }}{% endif %}{% if not c.disc_id_matched %} <span class="unit">({{ t("cd.drive.near") }})</span>{% endif %}
-        {% if busy %}<span class="unit">{{ t("cd.drive.use") }}</span>{% else %}<a href="/admin/cd" hx-get="/admin/rpc/cd.drive?pick={{ c.index }}{% if drive.mbq_param %}&{{ drive.mbq_param }}{% endif %}" hx-target="#cd-drive" hx-swap="outerHTML">{{ t("cd.drive.use") }}</a>{% endif %}</li>
+      <li>{{ c.author }}: {{ c.title }}{% if c.audiobook %} ({{ t("cd.opt.audiobook") }}){% endif %}{% if c.disc %}, {{ t("cd.col.disc") }} {{ c.disc }} / {{ c.discs_total }}{% endif %}{% if c.discogs %} <span class="unit">({{ t("cd.discogs.by_barcode") }})</span>{% elif not c.disc_id_matched %} <span class="unit">({{ t("cd.drive.near") }})</span>{% endif %}
+        {% if busy %}<span class="unit">{{ t("cd.drive.use") }}</span>{% else %}<a href="/admin/cd" hx-get="/admin/rpc/cd.drive?pick={{ c.index }}{% if drive.keep_param %}&{{ drive.keep_param }}{% endif %}" hx-target="#cd-drive" hx-swap="outerHTML">{{ t("cd.drive.use") }}</a>{% endif %}</li>
       {% endfor %}
     </ul>
     {% elif not drive.lookup_error %}<p class="unit">{{ t("cd.drive.no_candidates") }}</p>{% endif %}
+    {% if drive.discogs_error %}<p class="message">Discogs: {{ t("cd.err." ~ drive.discogs_error) }} ({{ drive.discogs_error }})</p>{% endif %}
     {% if drive.cd_text %}<p class="unit">{{ t("cd.drive.cd_text_note") }}</p>{% else %}
     <form class="cd-search" method="get" action="/admin/cd" hx-get="/admin/rpc/cd.drive" hx-target="#cd-drive" hx-swap="outerHTML" hx-include="this" role="search">
+      {% for p in drive.keep if p[0] != "mbq" %}<input type="hidden" name="{{ p[0] }}" value="{{ p[1] }}">{% endfor %}
       <label class="unit" for="cd-mbq">{{ t("cd.search.label") }}</label>
       <div class="form-foot cd-search-row">
         <input id="cd-mbq" type="search" name="mbq" value="{{ drive.mbq }}" maxlength="200" autocomplete="off" placeholder="{{ t('cd.search.placeholder') }}"{% if busy %} disabled{% endif %}>
         <button type="submit" class="btn outline"{% if busy %} disabled{% endif %}>{{ t("cd.search.go") }}</button>
       </div>
-    </form>{% endif %}
+    </form>
+    {# Discogs: a search by catalogue number, barcode or words; nothing is taken over unless a person chooses a release. #}
+    {% if drive.discogs_ready %}
+    <form class="cd-search" method="get" action="/admin/cd" hx-get="/admin/rpc/cd.drive" hx-target="#cd-drive" hx-swap="outerHTML" hx-include="this" role="search">
+      {% for p in drive.keep if p[0] != "dq" %}<input type="hidden" name="{{ p[0] }}" value="{{ p[1] }}">{% endfor %}
+      <label class="unit" for="cd-dq">{{ t("cd.discogs.label") }}</label>
+      <div class="form-foot cd-search-row">
+        <input id="cd-dq" type="search" name="dq" value="{{ drive.dq }}" maxlength="200" autocomplete="off" placeholder="{{ t('cd.discogs.placeholder') }}"{% if busy %} disabled{% endif %}>
+        <button type="submit" class="btn outline"{% if busy %} disabled{% endif %}>{{ t("cd.search.go") }}</button>
+      </div>
+    </form>
+    {% if drive.discogs_hits %}
+    <ul class="cd-candidates cd-discogs">
+      {% for h in drive.discogs_hits %}
+      <li>{% if h.artist %}{{ h.artist }}: {% endif %}{{ h.title }}{% if h.year %} ({{ h.year }}){% endif %}<span class="unit">{% if h.label %}, {{ h.label }}{% endif %}{% if h.catno %} {{ h.catno }}{% endif %}{% if h.country %}, {{ h.country }}{% endif %}{% if h.format %}, {{ h.format }}{% endif %}</span>
+        {% if busy %}<span class="unit">{{ t("cd.drive.use") }}</span>{% else %}<a href="/admin/cd" hx-get="/admin/rpc/cd.drive?dpick={{ h.id }}{% if drive.keep_param %}&{{ drive.keep_param }}{% endif %}" hx-include="#cd-rip-form input[name=only], #cd-rip-form input[name=sel], #cd-rip-form input[name=disc_id]" hx-target="#cd-drive" hx-swap="outerHTML">{{ t("cd.drive.use") }}</a>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% elif drive.dq and not drive.discogs_error %}<p class="unit">{{ t("cd.discogs.none") }}</p>{% endif %}
+    {% if drive.discogs_mismatch %}<p class="message" role="alert">{{ t("cd.discogs.mismatch") | replace("{title}", drive.discogs_mismatch.title) | replace("{n}", drive.discogs_mismatch.release) | replace("{m}", drive.discogs_mismatch.selected) }}</p>{% endif %}
+    {% else %}<p class="unit">{{ t("cd.discogs.off") }}</p>{% endif %}
+    {% endif %}
     {% if drive.resume %}
     <div class="cd-resume" role="status">
       <p>{{ t("cd.resume.notice") | replace("{done}", drive.resume.done) | replace("{total}", drive.resume.total) | replace("{when}", drive.resume.when) }}
@@ -163,11 +199,13 @@
     {% endif %}
     <form id="cd-rip-form" class="settings-form"{% if busy %} data-cd-busy{% endif %} method="post" action="/admin/rpc/cd.rip" hx-post="/admin/rpc/cd.rip" hx-target="#cd-drive" hx-swap="outerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="mbq" value="{{ drive.mbq }}">
+      <input type="hidden" name="dq" value="{{ drive.dq }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if drive.present %}<input type="hidden" name="force" value="1">{% endif %}
       <input type="hidden" name="sel" value="1">
       <input type="hidden" name="disc_id" value="{{ drive.disc_id }}">
       <input type="hidden" name="mbid" value="{{ drive.form.mbid }}">
+      <input type="hidden" name="discogs_release" value="{{ drive.form.discogs_release }}">
       <input type="hidden" name="narrator" value="{{ drive.form.narrator }}">
       <input type="hidden" name="device" value="{{ drive.device }}">
       <textarea name="tracks" hidden>{{ drive.form.tracks }}</textarea>
@@ -196,6 +234,7 @@
       <label class="line"><span class="line-label">{{ t("cd.form.author") }}</span><span class="line-field"><input name="author" value="{{ drive.form.author }}" required maxlength="200" size="40"></span></label>
       <label class="line"><span class="line-label">{{ t("cd.form.title") }}</span><span class="line-field"><input name="title" value="{{ drive.form.title }}" required maxlength="200" size="40"></span></label>
       <label class="line"><span class="line-label">{{ t("cd.form.disc") }}</span><span class="line-field"><input name="disc" value="{{ drive.form.disc }}" required inputmode="numeric" pattern="[0-9]+" size="3"> / <input name="discs_total" value="{{ drive.form.discs_total }}" inputmode="numeric" pattern="[0-9]*" size="3"></span></label>
+      <label class="line"><span class="line-label">{{ t("cd.form.year") }}</span><span class="line-field"><input name="year" value="{{ drive.form.year }}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" size="5" autocomplete="off"></span></label>
       <label class="line"><span class="line-label">{{ t("cd.form.barcode") }}</span><span class="line-field"><input name="barcode" value="{{ drive.form.barcode }}" inputmode="numeric" pattern="[0-9 \-]*" maxlength="20" size="16" autocomplete="off"></span></label>
       <label class="line"><span class="line-label">{{ t("cd.form.kind") }}</span><span class="line-field"><select name="kind">{% for k in ["audiobook", "music"] %}<option value="{{ k }}"{% if k == drive.form.kind %} selected{% endif %}>{{ t("cd.opt." ~ k) }}</option>{% endfor %}</select></span></label>
       <label class="line"><span class="line-label">{{ t("cd.form.eject") }}</span><span class="line-field"><input type="checkbox" name="eject" value="1"{% if drive.form.eject %} checked{% endif %}></span></label>

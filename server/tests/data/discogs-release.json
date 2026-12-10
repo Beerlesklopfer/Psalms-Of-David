@@ -1,0 +1,40 @@
+{
+  "id": 1234567,
+  "status": "Accepted",
+  "year": 1991,
+  "resource_url": "https://api.discogs.com/releases/1234567",
+  "uri": "https://www.discogs.com/release/1234567",
+  "artists": [
+    { "name": "Wiener Philharmoniker", "anv": "", "join": "&", "role": "", "tracks": "", "id": 1 },
+    { "name": "Herbert von Karajan (2)", "anv": "", "join": "", "role": "", "tracks": "", "id": 2 }
+  ],
+  "artists_sort": "Wiener Philharmoniker & Herbert von Karajan",
+  "labels": [{ "name": "Deutsche Grammophon", "catno": "431 080-2", "id": 3 }],
+  "formats": [{ "name": "CD", "qty": "2", "descriptions": ["Album"] }],
+  "title": "Die Zauberflöte (Auszüge)",
+  "released": "1991-03-00",
+  "country": "Germany",
+  "genres": ["Classical"],
+  "styles": ["Opera"],
+  "identifiers": [
+    { "type": "Matrix / Runout", "value": "431 080-2 01" },
+    { "type": "Barcode", "value": "4 010276 005247" }
+  ],
+  "tracklist": [
+    { "position": "", "type_": "heading", "title": "CD 1", "duration": "" },
+    { "position": "1-1", "type_": "track", "title": "Ouvertüre", "duration": "2:00" },
+    { "position": "", "type_": "index", "title": "Akt 1", "duration": "", "sub_tracks": [
+      { "position": "1-2", "type_": "track", "title": "Der Vogelfänger bin ich ja", "duration": "2:01" },
+      { "position": "1-3", "type_": "track", "title": "Dies Bildnis ist bezaubernd schön", "duration": "1:58" }
+    ] },
+    { "position": "", "type_": "heading", "title": "CD 2", "duration": "" },
+    { "position": "2-1", "type_": "track", "title": "Finale (Medley)", "duration": "9:59", "sub_tracks": [
+      { "position": "2-1a", "type_": "track", "title": "O Isis und Osiris", "duration": "" },
+      { "position": "2-1b", "type_": "track", "title": "Schlusschor", "duration": "" }
+    ] }
+  ],
+  "images": [
+    { "type": "secondary", "uri": "https://i.discogs.com/back.jpg", "uri150": "https://i.discogs.com/back-150.jpg", "width": 600, "height": 600 },
+    { "type": "primary", "uri": "https://i.discogs.com/primary.jpg", "uri150": "https://i.discogs.com/primary-150.jpg", "width": 600, "height": 600 }
+  ]
+}

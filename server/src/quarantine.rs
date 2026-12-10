@@ -126,7 +126,7 @@ pub struct Entry {
     pub book_id: Option<i64>,
 }
 
-const AUDIO: &[&str] = &["mp3", "m4a", "m4b", "flac", "ogg", "opus"];
+const AUDIO: &[&str] = crate::scan::AUDIO_EXTENSIONS;
 
 /// Every album in the quarantine folders of the import folders, and who put it there: what the
 /// change log says David did, the rest was done by hand on the disk.

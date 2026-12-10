@@ -40,9 +40,11 @@ pub struct Store {
     pub(crate) data_dir: std::path::PathBuf,
     /// The transcoding to MP3, made at the first use (its limits are settings).
     transcoder: std::sync::Arc<tokio::sync::OnceCell<std::sync::Arc<crate::transcode::Transcoder>>>,
-    /// Held by an import run for its whole length and by every move of album folders (move_to_audiobooks, merge_albums, rename_album):
+    /// Held by an import run for its whole length and by every move of album folders (move_to_audiobooks, move_to_music, merge_albums, rename_album):
     /// a scan that read a folder before it moved must not write the old place back afterwards (and its tidying then remove the album).
     pub(crate) library_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
+    /// The requests for a password link per browser address (`reset.rs`).
+    pub(crate) reset_limiter: std::sync::Arc<crate::reset::IpLimiter>,
 }
 
 #[derive(Debug, Clone, FromQueryResult)]
@@ -148,6 +150,8 @@ pub struct UserRow {
     pub name: String,
     pub first_name: Option<String>,
     pub last_name: Option<String>,
+    /// The e-mail address, for the link of a forgotten password.
+    pub email: Option<String>,
     pub birth_date: Option<String>,
     pub role: String,
     pub max_age: Option<i64>,
@@ -297,7 +301,7 @@ const ADMIN_BOOKS: &str = "SELECT b.id, b.kind, b.folder, b.title, a.name AS aut
     FROM book b JOIN author a ON a.id = b.author_id LEFT JOIN genre g ON g.id = b.genre_id LEFT JOIN profile o ON o.id = b.owner_id";
 
 /// The columns of one line of the user list; the callers add the ordering or the filter.
-const USER_ROWS: &str = "SELECT p.id, p.name, p.first_name, p.last_name, p.birth_date, p.role, p.max_age, p.max_devices, \
+const USER_ROWS: &str = "SELECT p.id, p.name, p.first_name, p.last_name, p.email, p.birth_date, p.role, p.max_age, p.max_devices, \
     (SELECT count(*) FROM device d WHERE d.user_id = p.id AND d.revoked_at IS NULL) AS devices, \
     EXISTS (SELECT 1 FROM avatar a WHERE a.profile_id = p.id) AS has_avatar, p.share_listening, p.may_hide_listening, p.cd_may_insert, p.cd_no_approval, p.cd_may_approve \
     FROM profile p";
@@ -328,7 +332,7 @@ impl Store {
         let db = Db::open(path).await?;
         let queue = WriteQueue::spawn(db.writer.clone(), COALESCE_WINDOW);
         let data_dir = path.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| std::path::PathBuf::from("."), std::path::Path::to_path_buf);
-        let store = Store { db, queue, access_cache: std::sync::Arc::default(), data_dir, transcoder: std::sync::Arc::default(), library_lock: std::sync::Arc::default() };
+        let store = Store { db, queue, access_cache: std::sync::Arc::default(), data_dir, transcoder: std::sync::Arc::default(), library_lock: std::sync::Arc::default(), reset_limiter: std::sync::Arc::default() };
         store.ensure_server_identity().await?;
         let open = store.unconfirmed_defaults().await?;
         if open > 0 {
@@ -834,11 +838,17 @@ impl Store {
         Ok(res.rows_affected() > 0)
     }
 
-    /// Ends every session of a user (web and devices stay paired, only the sign-ins end).
+    /// Ends the browser sessions of a user after a new PIN or password (a reset by mail, `david users password`).
+    /// Paired devices keep their sessions: they were added with a pairing code, not with the PIN, so a new PIN
+    /// does not take them away (the same rule as `replace_pin`); a device is taken away by revoking it.
     pub async fn end_sessions_of(&self, user_id: i64) -> Result<()> {
         self.db
             .writer
-            .execute_raw(Statement::from_sql_and_values(DbBackend::Sqlite, "DELETE FROM session WHERE user_id = ?", [Value::from(user_id)]))
+            .execute_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "DELETE FROM session WHERE user_id = ? AND device_id IS NULL",
+                [Value::from(user_id)],
+            ))
             .await?;
         Ok(())
     }

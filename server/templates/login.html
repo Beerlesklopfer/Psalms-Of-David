@@ -12,5 +12,6 @@
   <label class="check"><input type="checkbox" name="remember" value="1"> <span>{{ t("login.remember") }}</span></label>
   {% if wait_s %}<p class="countdown" role="timer" aria-live="polite" data-countdown="{{ wait_s }}" data-over="{{ t('login.wait_over') }}">{{ t("login.wait") }} <time datetime="PT{{ wait_s }}S">{{ wait_shown }}</time></p>{% endif %}
   <button type="submit"{% if wait_s %} data-wait-button{% endif %}>{{ t("login.submit") }}</button>
+  {% if forgot %}<p class="unit"><a href="/admin/forgot">{{ t("login.forgot") }}</a></p>{% endif %}
 </form>
 {% endblock %}

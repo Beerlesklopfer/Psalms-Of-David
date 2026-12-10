@@ -608,6 +608,8 @@ td.actions form { display: inline-block; margin: 0 .25rem .25rem 0; }
 .dropzone { border: 2px dashed currentColor; border-radius: 8px; padding: 1rem; margin: 0 0 1rem; opacity: .85; }
 .dropzone.over { opacity: 1; border-style: solid; background: rgba(127, 127, 127, .12); }
 .dropzone .field { max-width: 18rem; }
+.dropzone .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.dropzone label.btn { cursor: pointer; }
 .inline-form select { margin: 0; }
 
 /* The tracks of a CD rip: one colour for each state, the same meaning as in the apps. Waiting is quiet, the track that is read or checked
@@ -807,3 +809,16 @@ dialog.book-window[open] { height: min(44rem, calc(100vh - 2rem)); }
 .choice-js .choice-explain dt { display: none; }
 .choice-js .choice-explain > div:not([data-chosen]) { display: none; }
 .line-field select { padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+
+/* Settings: a field for text, an address or a secret stands under its label, as wide as the row, its text from the left; a number
+ * stays right of its label, right-aligned, with its unit. The note whether a secret is set goes on its own line under the field, so
+ * it never runs out of the box. */
+.line-field input:is([type="text"], [type="password"], [type="email"], [type="url"]) { text-align: left; }
+.line:has(> .line-field input:is([type="text"], [type="password"], [type="email"], [type="url"])) { flex-direction: column; align-items: stretch; gap: .4rem; }
+.line:has(> .line-field input:is([type="text"], [type="password"], [type="email"], [type="url"])) > .line-label { flex: none; }
+.line:has(> .line-field input:is([type="text"], [type="password"], [type="email"], [type="url"])) > .line-field { flex-wrap: wrap; width: 100%; }
+.line-field input:is([type="text"], [type="password"], [type="email"], [type="url"]) { flex: 1 1 100%; width: 100%; min-width: 0; box-sizing: border-box; }
+.line-field input[type="password"] ~ .unit[data-secret] { flex: 1 1 100%; white-space: normal; }
+/* A choice without a unit ends in the column of the values that have one. */
+.line-field > select:last-child { margin-right: 3.35rem; }
+.line-field > input:last-child:not(:is([type="text"], [type="password"], [type="email"], [type="url"], [type="checkbox"])) { margin-right: 3.35rem; }

@@ -622,6 +622,21 @@ async fn item_detail(State(s): State<ApiState>, d: Device, UrlPath(id): UrlPath<
     // The year of the release: what the tags of the first file say (they are the truth; nothing is copied into the database).
     out["year"] = release_year(&s, id).await.map_or(Value::Null, Value::from);
     out["parts"] = Value::Array(tracks);
+    // The documents of the album (sheet music, a booklet): e-books as `/ebooks` lists them, opened in the reader by their id.
+    let mut read = s.store.ebook_progresses(d.user_id).await?;
+    out["documents"] = Value::Array(
+        s.store
+            .book_documents(d.user_id, id)
+            .await?
+            .into_iter()
+            .map(|e| {
+                let p = read.remove(&e.id);
+                let mut v = serde_json::to_value(&e).unwrap_or(Value::Null);
+                v["progress"] = serde_json::to_value(p).unwrap_or(Value::Null);
+                v
+            })
+            .collect(),
+    );
     out["plays"] = json!(book_heard.plays);
     out["last_played_at"] = json!(book_heard.last_played_at);
     out["progress"] = progress.unwrap_or(Value::Null);

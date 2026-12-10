@@ -402,11 +402,10 @@ fn hebrew_greek_and_arabic_set_by_pango_come_out_in_reading_order() {
         .args(["-q", "--font", "DejaVu Sans 11", "-o"])
         .arg(&path)
         .arg(&text)
-        .output()
-        .unwrap();
-    if !out.status.success() {
+        .output();
+    if !matches!(&out, Ok(o) if o.status.success()) {
         let _ = std::fs::remove_dir_all(&dir);
-        eprintln!("pango-view failed (no display backend?), skipped");
+        eprintln!("pango-view missing or failed (no display backend?), skipped");
         return;
     }
     let opts = Options { find_fonts: false, cover: false, ..Options::default() };

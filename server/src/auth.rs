@@ -18,7 +18,8 @@ use crate::roles::Role;
 use crate::store::{Store, now_ms};
 
 /// The wait after wrong PINs doubles at most this many times (a * 2^30 seconds is decades); only so that the number cannot
-/// overflow. A forgotten or guessed PIN is reset by an administrator or with `david users password`.
+/// overflow. A forgotten or guessed PIN is reset by an administrator, with `david users password` or by the person through a
+/// link by mail (`reset.rs`).
 const MAX_DOUBLINGS: i64 = 30;
 
 /// How many names that are no user the sign-in remembers for their wait (the oldest go first).
@@ -321,7 +322,8 @@ impl Store {
             .reader
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Sqlite,
-                "SELECT s.user_id, p.role, s.expires_at, s.last_used, p.expires_at \
+                "SELECT s.user_id, p.role, s.expires_at, s.last_used, p.expires_at, s.device_id, \
+                        (SELECT r.session_ttl_s FROM role_policy r WHERE r.role = s.role) \
                  FROM session s JOIN profile p ON p.id = s.user_id WHERE s.token_hash = ?",
                 [Value::from(hash.clone())],
             ))
@@ -332,8 +334,28 @@ impl Store {
         let expires_at: i64 = row.try_get_by_index(2)?;
         let last_used: i64 = row.try_get_by_index(3)?;
         let user_expires: Option<i64> = row.try_get_by_index(4)?;
+        let device_id: Option<i64> = row.try_get_by_index(5)?;
+        let ttl_s: Option<i64> = row.try_get_by_index(6)?;
         if expires_at <= now || user_expires.is_some_and(|e| e <= now) {
             return Ok(None);
+        }
+        // The session of a paired device slides: each use moves its end to the full lifetime of the role again
+        // (at most once a day, so a use is not a write), so a device that is used is never cut off and has to be
+        // paired again; one that is not used for the whole lifetime ends. A browser session keeps its fixed end.
+        let mut expires_at = expires_at;
+        if let (Some(_), Some(ttl_s)) = (device_id, ttl_s) {
+            let renewed = now + ttl_s * 1000;
+            if renewed - expires_at > 86_400_000 {
+                self.db
+                    .writer
+                    .execute_raw(Statement::from_sql_and_values(
+                        DbBackend::Sqlite,
+                        "UPDATE session SET expires_at = ? WHERE token_hash = ?",
+                        [Value::from(renewed), Value::from(hash.clone())],
+                    ))
+                    .await?;
+                expires_at = renewed;
+            }
         }
         // Record use at most once a minute, so a page view is not a write. The paired device of the session shows "last seen" from it
         // (the profile page and the administration list the devices with that time); a browser session has no device.

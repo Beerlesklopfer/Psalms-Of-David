@@ -132,6 +132,12 @@ pub fn download_text(url: &str, max_bytes: usize) -> Result<String, String> {
 /// the bytes, or `None` for a plain 404. `http://` and `https://`, public addresses only, redirects followed (the
 /// Cover Art Archive answers with a redirect to archive.org), at most `max_bytes`. Blocking; call it from a blocking task.
 pub fn get_bytes(url: &str, max_bytes: usize, user_agent: &str) -> Result<Option<Vec<u8>>, String> {
+    get_bytes_with(url, max_bytes, user_agent, &[])
+}
+
+/// The same with more request headers (Discogs takes its access token in `Authorization`). ureq never sends `Authorization` on
+/// a redirected call (its default), so the token goes only to the address asked.
+pub fn get_bytes_with(url: &str, max_bytes: usize, user_agent: &str, headers: &[(&str, &str)]) -> Result<Option<Vec<u8>>, String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 2000 || url.chars().any(|c| c.is_control() || c == ' ') {
         return Err("the address must be an http:// or https:// URL".into());
     }
@@ -142,7 +148,11 @@ pub fn get_bytes(url: &str, max_bytes: usize, user_agent: &str) -> Result<Option
         .user_agent(user_agent)
         .build();
     let agent = ureq::Agent::with_parts(config, ureq::unversioned::transport::DefaultConnector::default(), PublicOnly::default());
-    let mut response = agent.get(url).call().map_err(|e| match e {
+    let mut request = agent.get(url);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let mut response = request.call().map_err(|e| match e {
         ureq::Error::HostNotFound => "the host does not exist or is not on the public internet".to_owned(),
         other => format!("request failed: {other}"),
     })?;

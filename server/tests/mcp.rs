@@ -25,7 +25,7 @@ async fn mcp() -> Mcp {
     let (dir, store) = open().await;
     let admin = store.create_profile("Boss", true).await.unwrap();
     let library = tempfile::TempDir::new().unwrap();
-    let router = router(McpState { store: store.clone(), library: Some(library.path().to_owned()), cd: david_server::cdimport::CdService::new(dir.path()) });
+    let router = router(McpState { store: store.clone(), library: Some(library.path().to_owned()), cd: david_server::cdimport::CdService::new(dir.path()), uploads: None });
     Mcp { router, store, library, admin, _dir: dir }
 }
 
@@ -445,6 +445,63 @@ async fn an_audiobook_in_the_music_folder_moves_to_the_audiobooks_after_a_dry_ru
 }
 
 #[tokio::test]
+async fn music_taken_for_an_audiobook_moves_to_the_music_with_its_discs_and_keeps_its_id() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let m = mcp().await;
+    let books = tempfile::TempDir::new().unwrap();
+    let music = tempfile::TempDir::new().unwrap();
+    m.store.save_import_criteria(&[books.path().display().to_string()], david_server::importer::RatingRule::Manual).await.unwrap();
+    m.store.save_music_roots(&[music.path().display().to_string()]).await.unwrap();
+    // An oratorio on two discs, filed among the audiobooks; the composer tag made a narrator of Handel.
+    for disc in 1..=2 {
+        make_mp3(
+            &books.path().join(format!("JÖRG/Richter/Handel_ Der Messias/CD {disc}/01.mp3")),
+            &[("album", "Handel: Der Messias"), ("album_artist", "Karl Richter"), ("composer", "Händel"), ("genre", "Classical"), ("track", "1"), ("disc", &disc.to_string())],
+        );
+    }
+    make_mp3(&books.path().join("Kehlmann/Vermessung/01.mp3"), &[("album", "Die Vermessung der Welt"), ("album_artist", "Daniel Kehlmann"), ("genre", "Lesung"), ("track", "1")]);
+    m.store.scan_kind(books.path(), "audiobook").await.unwrap();
+    let write = m.store.create_mcp_token("w", true, m.admin).await.unwrap();
+    let read = m.store.create_mcp_token("r", false, m.admin).await.unwrap();
+    let id = m.store.find_book("JÖRG/Richter/Handel_ Der Messias").await.unwrap().unwrap().id;
+    let book = m.store.find_book("Kehlmann/Vermessung").await.unwrap().unwrap().id;
+    assert_eq!(m.store.admin_book_row(id).await.unwrap().unwrap().kind, "audiobook");
+
+    // Only the albums named: without ids nothing is guessed.
+    let (err, _) = tool(&m, &read, "move_to_music", json!({})).await;
+    assert!(err);
+    // The default is a dry run, and a reading token may do it.
+    let (err, plan) = tool(&m, &read, "move_to_music", json!({ "ids": [id] })).await;
+    assert!(!err && plan["dry_run"] == true && plan["movable"] == 1, "{plan}");
+    assert!(plan["albums"][0]["to"].as_str().unwrap().ends_with("Karl Richter/Handel- Der Messias"), "{plan}");
+    assert!(books.path().join("JÖRG/Richter/Handel_ Der Messias/CD 1/01.mp3").is_file(), "a dry run moves nothing");
+    let (err, _) = tool(&m, &read, "move_to_music", json!({ "ids": [id], "dry_run": false })).await;
+    assert!(err, "moving needs a token that may write");
+
+    let (err, done) = tool(&m, &write, "move_to_music", json!({ "ids": [id], "dry_run": false })).await;
+    assert!(!err && done["moved"] == 1, "{done}");
+    assert!(!books.path().join("JÖRG/Richter/Handel_ Der Messias").exists());
+    assert!(!books.path().join("JÖRG").exists(), "the folders left empty go");
+    for disc in 1..=2 {
+        assert!(music.path().join(format!("Karl Richter/Handel- Der Messias/CD {disc}/01.mp3")).is_file(), "disc {disc}");
+    }
+    // The same album, with its id, now music, without a narrator; the audiobook beside it stays.
+    let row = m.store.admin_book_row(id).await.unwrap().unwrap();
+    assert_eq!((row.kind.as_str(), row.author.as_str(), row.title.as_str(), row.narrator.as_deref()), ("music", "Karl Richter", "Handel: Der Messias", None));
+    assert_eq!(m.store.book_folder(id).await.unwrap().as_deref(), Some("Karl Richter/Handel- Der Messias"));
+    assert_eq!(m.store.tracks_of(id).await.unwrap().len(), 2);
+    assert_eq!(m.store.admin_book_row(book).await.unwrap().unwrap().kind, "audiobook");
+
+    // Music already, or no such album: said, and nothing moves.
+    let (_, again) = tool(&m, &write, "move_to_music", json!({ "ids": [id], "dry_run": false })).await;
+    assert!(again["moved"] == 0 && again["albums"][0]["problem"].as_str().unwrap().contains("music already"), "{again}");
+    let (err, _) = tool(&m, &write, "move_to_music", json!({ "ids": [999999] })).await;
+    assert!(err);
+}
+
+#[tokio::test]
 async fn the_cds_of_one_audiobook_become_one_book_with_disc_folders_and_keep_the_progress() {
     if !ffmpeg_available() {
         return;
@@ -859,6 +916,52 @@ async fn a_cd_whose_folder_is_the_folder_of_the_work_goes_into_cd_1_of_it() {
     assert!(work.join("CD 1/01.mp3").is_file() && work.join("CD 2/01.mp3").is_file(), "{done}");
     assert!(!music.path().join("NORA/Schule/National Anthems [CD 2]").exists());
     assert_eq!(std::fs::read_dir(music.path().join("NORA/Schule")).unwrap().count(), 1, "no folder left aside");
+}
+
+#[tokio::test]
+async fn a_cd_goes_into_a_work_that_has_cds_already_even_from_the_music_folder_and_from_a_cd_folder_of_its_own() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let m = mcp().await;
+    let (books, music) = (tempfile::TempDir::new().unwrap(), tempfile::TempDir::new().unwrap());
+    m.store.save_import_criteria(&[books.path().display().to_string()], david_server::RatingRule::Manual).await.unwrap();
+    m.store.save_music_roots(&[music.path().display().to_string()]).await.unwrap();
+    for n in [1, 2] {
+        make_mp3(&books.path().join(format!("Gil/Work/CD {n}/01.mp3")), &[("album", "Work"), ("artist", "Gil"), ("disc", &format!("{n}/6")), ("track", "1")]);
+    }
+    // A CD read by itself: music, its file in a folder `CD 6` below the album, as the rip puts it.
+    // Two CDs read by themselves: music, each in a folder `CD n` below the same album, as the rip puts them.
+    make_mp3(&music.path().join("Ribeiro/Work 2/CD 6/01.mp3"), &[("album", "Work 2"), ("artist", "Ribeiro"), ("disc", "6/6"), ("track", "1")]);
+    make_mp3(&music.path().join("Ribeiro/Work 2/CD 5/01.mp3"), &[("album", "Work 2"), ("artist", "Ribeiro"), ("disc", "5/6"), ("track", "1")]);
+    make_mp3(&music.path().join("Other/Two/01.mp3"), &[("album", "Two"), ("artist", "Other"), ("disc", "2"), ("track", "1")]);
+    m.store.scan_kind(books.path(), "audiobook").await.unwrap();
+    m.store.scan_kind(music.path(), "music").await.unwrap();
+    let write = m.store.create_mcp_token("w", true, m.admin).await.unwrap();
+    let work = m.store.find_book("Gil/Work").await.unwrap().unwrap().id;
+    let six = m.store.find_book("Ribeiro/Work 2").await.unwrap().unwrap().id;
+    let two = m.store.find_book("Other/Two").await.unwrap().unwrap().id;
+
+    let (err, look) = tool(&m, &write, "merge_albums", json!({ "ids": [work, two] })).await;
+    assert!(!err && look["albums"][1]["problem"].as_str().is_some_and(|p| p.contains("CD 2 already")), "a number the work has: {look}");
+
+    let (err, done) = tool(&m, &write, "merge_albums", json!({ "ids": [work, six], "dry_run": false })).await;
+    assert!(!err && done["merged"] == true, "{done}");
+    assert!(books.path().join("Gil/Work/CD 6/01.mp3").is_file() && books.path().join("Gil/Work/CD 5/01.mp3").is_file(), "the CD folders moved, into the work: {done}");
+    assert!(books.path().join("Gil/Work/CD 1/01.mp3").is_file() && books.path().join("Gil/Work/CD 2/01.mp3").is_file(), "the work stays as it is");
+    assert!(!music.path().join("Ribeiro").exists(), "the empty folders are gone");
+    let row = m.store.admin_book_row(work).await.unwrap().unwrap();
+    assert_eq!((row.kind.as_str(), row.title.as_str(), row.discs), ("audiobook", "Work", 4), "{row:?}");
+    assert!(m.store.admin_book_row(six).await.unwrap().is_none());
+    let files: Vec<(i64, String)> = m.store.tracks_of(work).await.unwrap().into_iter().map(|t| (t.disc, t.file)).collect();
+    assert!(files.contains(&(6, "CD 6/01.mp3".to_owned())) && files.contains(&(5, "CD 5/01.mp3".to_owned())), "{files:?}");
+    let five = david_server::tags::read_fields(&books.path().join("Gil/Work/CD 5/01.mp3")).unwrap();
+    assert!(five.iter().any(|(f, v)| f == "DiscNumber" && v.join("/").starts_with('5')), "each CD keeps its own number: {five:?}");
+    // The CDs of the work keep their numbers in the files; the next import reads the same.
+    let fields = david_server::tags::read_fields(&books.path().join("Gil/Work/CD 1/01.mp3")).unwrap();
+    assert!(fields.iter().any(|(f, v)| f == "DiscNumber" && v.join("/").starts_with('1')), "{fields:?}");
+    m.store.scan_kind(books.path(), "audiobook").await.unwrap();
+    assert_eq!(m.store.admin_book_row(work).await.unwrap().unwrap().discs, 4);
 }
 
 #[tokio::test]
@@ -1619,4 +1722,28 @@ async fn set_tags_of_the_album_title_and_artist_shows_in_the_lists_at_once_witho
     // A dry run changes nothing.
     tool(&m, &t, "set_tags", json!({ "id": id, "fields": { "AlbumTitle": "Anders" }, "dry_run": true })).await;
     assert_eq!(m.store.admin_book_row(id).await.unwrap().unwrap().title, "Kolibri 1/2 – Hörbeispiele");
+}
+
+#[tokio::test]
+async fn an_album_moved_into_the_audiobook_folder_inside_the_music_folder_becomes_an_audiobook() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let m = mcp().await;
+    let music = tempfile::TempDir::new().unwrap();
+    let books = music.path().join("Audiobooks");
+    std::fs::create_dir_all(&books).unwrap();
+    m.store.save_import_criteria(&[books.display().to_string()], david_server::importer::RatingRule::Manual).await.unwrap();
+    m.store.save_music_roots(&[music.path().display().to_string()]).await.unwrap();
+    make_mp3(&music.path().join("Gil Ribeiro/Lost in Fuseta/01.mp3"), &[("album", "Lost in Fuseta"), ("artist", "Gil Ribeiro"), ("track", "1")]);
+    m.store.scan_kind(music.path(), "music").await.unwrap();
+    let write = m.store.create_mcp_token("w", true, m.admin).await.unwrap();
+    let id = m.store.find_book("Gil Ribeiro/Lost in Fuseta").await.unwrap().unwrap().id;
+
+    let (err, done) = tool(&m, &write, "move_albums", json!({ "from": "Gil Ribeiro/Lost in Fuseta", "to": "Audiobooks/Gil Ribeiro/Lost in Fuseta/CD 1", "dry_run": false })).await;
+    assert!(!err && done["moved"] == 1, "{done}");
+    assert!(books.join("Gil Ribeiro/Lost in Fuseta/CD 1/01.mp3").is_file());
+    // Its place is now kept below the audiobook folder, and it is an audiobook.
+    assert_eq!(m.store.book_folder(id).await.unwrap().as_deref(), Some("Gil Ribeiro/Lost in Fuseta/CD 1"));
+    assert_eq!(m.store.admin_book_row(id).await.unwrap().unwrap().kind, "audiobook");
 }

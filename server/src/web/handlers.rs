@@ -61,6 +61,8 @@ impl From<Error> for Failure {
             Error::ReleaseRequiresAge => Failure::new(StatusCode::UNPROCESSABLE_ENTITY, "err.release_requires_age"),
             Error::InvalidPin => Failure::new(StatusCode::UNPROCESSABLE_ENTITY, "err.invalid_pin"),
             Error::InvalidName => Failure::new(StatusCode::UNPROCESSABLE_ENTITY, "err.invalid_name"),
+            Error::InvalidEmail => Failure::new(StatusCode::UNPROCESSABLE_ENTITY, "err.invalid_email"),
+            Error::EmailTaken => Failure::new(StatusCode::CONFLICT, "err.email_taken"),
             Error::DescriptionTooLong => Failure::new(StatusCode::UNPROCESSABLE_ENTITY, "err.description_too_long"),
             Error::InvalidBirthDate => Failure::new(StatusCode::UNPROCESSABLE_ENTITY, "err.invalid_birth_date"),
             Error::ImportLocked => Failure::new(StatusCode::CONFLICT, "err.import_locked"),
@@ -256,7 +258,7 @@ pub async fn login_page(State(state): State<AppState>, headers: HeaderMap, Query
         None => (crate::auth::new_token(), true),
     };
     let csrf = csrf_token(&token);
-    let mut view = View::new(lang).csrf(&csrf);
+    let mut view = View::new(lang).csrf(&csrf).forgot(mail_ready(&state).await);
     if let Some((kind, key)) = message_of(&q, lang) {
         view = view.message(kind, key);
     }
@@ -295,7 +297,7 @@ fn session_cookie(token: &str, max_age_s: Option<i64>, secure: bool) -> HeaderVa
 /// sending it at all.
 const LOGIN_COOKIE: &str = "david_login";
 
-fn login_cookie(token: &str, max_age_s: i64, secure: bool) -> HeaderValue {
+pub(super) fn login_cookie(token: &str, max_age_s: i64, secure: bool) -> HeaderValue {
     let secure = if secure { "; Secure" } else { "" };
     HeaderValue::from_str(&format!("{LOGIN_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age={max_age_s}{secure}"))
         .expect("a token is plain ASCII")
@@ -318,19 +320,25 @@ fn home_of(role: Role) -> &'static str {
 
 /// The sign-in page again, with a message. It carries a token for the next try:
 /// the one of the request if it had a good one, else a new one (with its cookie).
-fn login_failure(state: &AppState, headers: &HeaderMap, status: StatusCode, key: &str) -> Response {
-    login_failure_waiting(state, headers, status, key, None)
+async fn login_failure(state: &AppState, headers: &HeaderMap, status: StatusCode, key: &str) -> Response {
+    login_failure_waiting(state, headers, status, key, None).await
+}
+
+/// Can the server send mail (a sender address is set)? Then the sign-in page offers the link for a forgotten password.
+async fn mail_ready(state: &AppState) -> bool {
+    crate::mail::MailSettings::load(&state.store).await.is_ok_and(|m| m.ready())
 }
 
 /// The sign-in page again, with a message and the countdown until the next try is checked.
-fn login_failure_waiting(state: &AppState, headers: &HeaderMap, status: StatusCode, key: &str, wait_s: Option<i64>) -> Response {
+async fn login_failure_waiting(state: &AppState, headers: &HeaderMap, status: StatusCode, key: &str, wait_s: Option<i64>) -> Response {
     let lang = lang_of(headers);
     let (token, fresh) = match login_token(headers) {
         Some(t) => (t, false),
         None => (crate::auth::new_token(), true),
     };
     let csrf = csrf_token(&token);
-    let mut res = match state.ui.login(View::new(lang).csrf(&csrf).message(MessageKind::Error, key).wait(wait_s)) {
+    let forgot = mail_ready(state).await;
+    let mut res = match state.ui.login(View::new(lang).csrf(&csrf).message(MessageKind::Error, key).wait(wait_s).forgot(forgot)) {
         Ok(html) => (status, Html(html)).into_response(),
         Err(_) => plain_failure(status, key, lang, false),
     };
@@ -345,13 +353,13 @@ pub async fn login_submit(State(state): State<AppState>, headers: HeaderMap, For
     // from our own page is refused before any PIN is tried.
     let token_ok = login_token(&headers).is_some_and(|t| same_secret(&form.csrf, &csrf_token(&t)));
     if !token_ok {
-        return login_failure(&state, &headers, StatusCode::FORBIDDEN, "err.csrf");
+        return login_failure(&state, &headers, StatusCode::FORBIDDEN, "err.csrf").await;
     }
     let outcome = match state.store.verify_login(form.name.trim(), &form.pin).await {
         Ok(o) => o,
         Err(e) => {
             tracing::error!(error = %e, "sign-in failed");
-            return login_failure(&state, &headers, StatusCode::INTERNAL_SERVER_ERROR, "err.server");
+            return login_failure(&state, &headers, StatusCode::INTERNAL_SERVER_ERROR, "err.server").await;
         }
     };
     match outcome {
@@ -366,7 +374,7 @@ pub async fn login_submit(State(state): State<AppState>, headers: HeaderMap, For
                     None
                 }
             };
-            login_failure_waiting(&state, &headers, StatusCode::UNAUTHORIZED, "err.login", wait_s)
+            login_failure_waiting(&state, &headers, StatusCode::UNAUTHORIZED, "err.login", wait_s).await
         }
         Login::Ok { user_id, role } => {
             crate::actor::set(crate::actor::profile(user_id));
@@ -375,7 +383,7 @@ pub async fn login_submit(State(state): State<AppState>, headers: HeaderMap, For
                 Ok(t) => t,
                 Err(e) => {
                     tracing::error!(error = %e, "cannot open a session");
-                    return login_failure(&state, &headers, StatusCode::INTERNAL_SERVER_ERROR, "err.server");
+                    return login_failure(&state, &headers, StatusCode::INTERNAL_SERVER_ERROR, "err.server").await;
                 }
             };
             if !remember {
@@ -601,7 +609,7 @@ pub async fn cd_page(State(state): State<AppState>, s: AdminSession, Query(q): Q
 }
 
 pub async fn pairing_page(State(state): State<AppState>, s: AdminSession, Query(q): Query<PageQuery>) -> Response {
-    render(state.ui.pairing(&state.store, view_for(&s, &q), &public_address(&state), None, state.https()).await)
+    render(state.ui.pairing(&state.store, view_for(&s, &q), s.user_id, &public_address(&state), None, state.https()).await)
 }
 
 pub async fn settings_page(State(state): State<AppState>, s: AdminSession, Query(q): Query<PageQuery>) -> Response {
@@ -947,6 +955,9 @@ pub struct UserUpdate {
     #[serde(default)]
     last_name: String,
     role: String,
+    /// The e-mail address (for a forgotten password); absent: not touched, empty: removed.
+    #[serde(default)]
+    email: Option<String>,
     /// The birthday; with it the age limit follows from it. Empty: the limit stays as it is.
     #[serde(default)]
     birth_date: String,
@@ -1002,6 +1013,10 @@ pub async fn user_update(State(state): State<AppState>, s: AdminSession, Form(f)
         if !pin.is_empty() && !crate::auth::valid_secret(pin) {
             return Err(Failure::from(Error::InvalidPin).at("pin"));
         }
+        let email = f.email.as_deref().map(str::trim);
+        if email.is_some_and(|e| !e.is_empty() && !crate::mail::valid_address(e)) {
+            return Err(Failure::from(Error::InvalidEmail).at("email"));
+        }
         // The planner is only given when the user becomes a child; then the hours count.
         let schedule = if role == Role::Child && current.role != "child" { Some(daytime(&f.hours_from, &f.hours_until).map_err(|e| e.at("hours_from"))?) } else { None };
 
@@ -1021,6 +1036,9 @@ pub async fn user_update(State(state): State<AppState>, s: AdminSession, Form(f)
         }
 
         state.store.set_person_names(f.id, &f.name, &f.first_name, &f.last_name).await.map_err(|e| Failure::from(e).at("name"))?;
+        if let Some(email) = email {
+            state.store.set_email(f.id, Some(email)).await.map_err(|e| Failure::from(e).at("email"))?;
+        }
         for (kind, path) in &folders {
             state.store.set_profile_folder(f.id, kind, path.as_deref()).await?;
         }
@@ -1910,6 +1928,16 @@ pub async fn cd_settings_save(State(state): State<AppState>, s: AdminSession, Fo
         let mut values = Vec::new();
         let mut refused: Vec<(String, String, &'static str)> = Vec::new();
         for key in crate::cd_settings::KEYS {
+            // A secret is never shown, so its field comes back empty: empty keeps the value, the box `<key>_clear` takes it away.
+            if crate::cd_settings::SECRET_KEYS.contains(key) {
+                if f.get(&format!("{key}_clear")).is_some_and(|v| v == "1") {
+                    values.push(((*key).to_owned(), String::new()));
+                    continue;
+                }
+                if f.get(*key).is_none_or(|v| v.trim().is_empty()) {
+                    continue;
+                }
+            }
             if let Some(raw) = f.get(*key) {
                 match crate::cd_settings::check(key, raw) {
                     Ok(v) => values.push(((*key).to_owned(), v)),
@@ -1989,6 +2017,22 @@ async fn cd_panel_after(state: &AppState, s: &AdminSession, q: &crate::admin::pa
     }
 }
 
+/// Reads the data CD (an MP3 CD) in the drive of the server into the upload queue (`datacd.rs`).
+pub async fn cd_read_files(State(state): State<AppState>, s: AdminSession, Form(f): Form<HashMap<String, String>>) -> Response {
+    let q = crate::admin::pages::PanelQuery::default().with_viewer(s.user_id);
+    // Reading needs the right to put in CDs, as a rip does.
+    if !state.store.cd_rights(s.user_id).await.map(|r| r.may_insert).unwrap_or(false) {
+        return cd_panel_after(&state, &s, &q, Some("forbidden"), &[]).await;
+    }
+    let device = f.get("device").map(|d| d.trim().to_owned()).unwrap_or_default();
+    let kind = f.get("kind").map(String::as_str).unwrap_or("audiobook");
+    let error = match crate::datacd::start(&state.store, &state.cd, &state.uploads, &device, s.user_id, kind).await {
+        Ok(_) => "data_started",
+        Err(code) => code,
+    };
+    cd_panel_after(&state, &s, &q, Some(error), &[]).await
+}
+
 /// Starts the rip of the disc in the drive of the server.
 pub async fn cd_rip(State(state): State<AppState>, s: AdminSession, Form(pairs): Form<Vec<(String, String)>>) -> Response {
     let q = crate::admin::pages::PanelQuery::from_pairs(pairs).with_viewer(s.user_id);
@@ -2003,6 +2047,7 @@ pub async fn cd_rip(State(state): State<AppState>, s: AdminSession, Form(pairs):
         narrator: text("narrator"),
         year: text("year"),
         mbid: text("mbid"),
+        discogs_release: text("discogs_release").and_then(|v| v.parse::<u64>().ok()),
         barcode: text("barcode"),
         cover_photo: number("cover_photo"),
         tracks: q.fields.get("tracks").map(|t| t.lines().map(|l| l.trim().to_owned()).collect()).unwrap_or_default(),
@@ -2632,7 +2677,7 @@ pub async fn pairing_create(State(state): State<AppState>, s: AdminSession, Form
     match outcome {
         // Without JavaScript the code must be on the page that answers: it is shown only once.
         Ok(fragment) if !s.htmx => {
-            render(state.ui.pairing(&state.store, view(&s), &public_address(&state), Some(fragment), state.https()).await)
+            render(state.ui.pairing(&state.store, view(&s), s.user_id, &public_address(&state), Some(fragment), state.https()).await)
         }
         other => {
             let mut res = finish(&s, "/admin/pairing", other);
@@ -2898,6 +2943,8 @@ pub async fn profile_save(State(state): State<AppState>, s: Session, mut form: a
     use crate::error::Error;
     let (mut nickname, mut first, mut last, mut language) = (String::new(), String::new(), String::new(), String::new());
     let (mut current, mut new, mut repeat, mut remove_avatar) = (String::new(), String::new(), String::new(), false);
+    // `None`: the form has no field for it (an older page), so the address stays as it is.
+    let mut email: Option<String> = None;
     let mut picture = None;
     loop {
         let field = match form.next_field().await {
@@ -2920,6 +2967,7 @@ pub async fn profile_save(State(state): State<AppState>, s: Session, mut form: a
             "first_name" => first = text,
             "last_name" => last = text,
             "language" => language = text,
+            "email" => email = Some(text),
             "current" => current = text,
             "new" => new = text,
             "repeat" => repeat = text,
@@ -2935,6 +2983,10 @@ pub async fn profile_save(State(state): State<AppState>, s: Session, mut form: a
     }
     if !matches!(language.as_str(), "" | "en" | "de") {
         return back_to_profile("err.invalid_input");
+    }
+    let email = email.as_deref().map(str::trim);
+    if email.is_some_and(|e| !e.is_empty() && !crate::mail::valid_address(e)) {
+        return back_to_profile("err.invalid_email");
     }
     let change_secret = !new.is_empty() || !repeat.is_empty();
     if change_secret {
@@ -2969,6 +3021,9 @@ pub async fn profile_save(State(state): State<AppState>, s: Session, mut form: a
         }
         state.store.set_person_names(s.user_id, nickname, &first, &last).await?;
         state.store.set_language(s.user_id, (!language.is_empty()).then_some(language.as_str())).await?;
+        if let Some(email) = email {
+            state.store.set_email(s.user_id, Some(email)).await?;
+        }
         match &picture {
             Some(bytes) => state.store.set_avatar(s.user_id, bytes).await?,
             None if remove_avatar => state.store.remove_avatar(s.user_id).await?,
@@ -2983,6 +3038,8 @@ pub async fn profile_save(State(state): State<AppState>, s: Session, mut form: a
         Err(Error::PinLocked) => back_to_profile("err.locked"),
         Err(Error::InvalidPin) => back_to_profile("err.invalid_pin"),
         Err(Error::InvalidName) => back_to_profile("err.invalid_name"),
+        Err(Error::InvalidEmail) => back_to_profile("err.invalid_email"),
+        Err(Error::EmailTaken) => back_to_profile("err.email_taken"),
         Err(Error::AvatarType) => back_to_profile("err.avatar_type"),
         Err(Error::AvatarSize) => back_to_profile("err.avatar_size"),
         Err(e) if e.to_string().contains("UNIQUE constraint failed: profile.name") => back_to_profile("err.exists"),
@@ -3010,6 +3067,7 @@ mod tests {
 
 
 pub mod blacklist_admin;
+pub mod password_reset;
 pub mod pictures;
 pub mod slideshows;
 

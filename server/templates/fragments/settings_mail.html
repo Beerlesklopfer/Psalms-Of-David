@@ -1,0 +1,70 @@
+{# SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
+   SPDX-License-Identifier: AGPL-3.0-or-later -#}{% from "fragments/ui.html" import icon %}<div id="mail-tab">
+<p class="unit">{{ t("mail.intro") }}</p>
+{% if errors %}<div class="form-error" role="alert">{% for key in errors %}<p>{{ t("setting." ~ key) }}: {{ errors[key] }}</p>{% endfor %}</div>{% endif %}
+<form id="mail-form" class="settings-form" method="post" action="/admin/rpc/settings.mail"
+      hx-post="/admin/rpc/settings.mail" hx-target="#mail-tab" hx-swap="outerHTML" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset class="line-group">
+    <legend>{{ t("settings.group.mail") }}</legend>
+    <label class="line">
+      <span class="line-label">{{ t("setting.mail_host") }}</span>
+      <span class="line-field"><input type="text" name="mail_host" value="{{ mail.host }}" required size="32" maxlength="253" autocomplete="off" spellcheck="false">
+        {% if "mail_host" in errors %}<span class="form-error" role="alert">{{ errors["mail_host"] }}</span>{% endif %}</span>
+    </label>
+    <label class="line">
+      <span class="line-label">{{ t("setting.mail_port") }}</span>
+      <span class="line-field"><input name="mail_port" value="{{ mail.port }}" required inputmode="numeric" pattern="[0-9]+" size="6">
+        {% if "mail_port" in errors %}<span class="form-error" role="alert">{{ errors["mail_port"] }}</span>{% endif %}</span>
+    </label>
+    <label class="line">
+      <span class="line-label">{{ t("setting.mail_security") }}</span>
+      <span class="line-field"><select name="mail_security">{% for o in mail.securities %}<option value="{{ o }}"{% if o == mail.security %} selected{% endif %}>{{ t("mail.security." ~ o) }}</option>{% endfor %}</select>
+        {% if "mail_security" in errors %}<span class="form-error" role="alert">{{ errors["mail_security"] }}</span>{% endif %}</span>
+    </label>
+    <p class="unit">{{ t("mail.security_hint") }}</p>
+    <label class="line">
+      <span class="line-label">{{ t("setting.mail_user") }}</span>
+      <span class="line-field"><input type="text" name="mail_user" value="{{ mail.user }}" size="32" maxlength="200" autocomplete="off" spellcheck="false">
+        {% if "mail_user" in errors %}<span class="form-error" role="alert">{{ errors["mail_user"] }}</span>{% endif %}</span>
+    </label>
+    <label class="line">
+      <span class="line-label">{{ t("setting.mail_password") }}</span>
+      <span class="line-field">
+        {# A secret: the page never shows it, only whether one is set. An empty field keeps it; the box takes it away. #}
+        <input type="password" name="mail_password" value="" size="32" maxlength="200" autocomplete="new-password" placeholder="{% if mail.password_set %}{{ t('settings.secret_keep') }}{% endif %}">
+        <span class="unit" data-secret="{% if mail.password_set %}set{% else %}unset{% endif %}">{% if mail.password_set %}{{ t("mail.secret_set") }}{% else %}{{ t("mail.secret_unset") }}{% endif %}</span>
+        {% if mail.password_set %}<input type="checkbox" name="mail_password_clear" value="1" aria-label="{{ t('mail.secret_clear') }}"> <span class="unit">{{ t("mail.secret_clear") }}</span>{% endif %}
+        {% if "mail_password" in errors %}<span class="form-error" role="alert">{{ errors["mail_password"] }}</span>{% endif %}
+      </span>
+    </label>
+    <p class="unit">{{ t("mail.user_hint") }}</p>
+    <label class="line">
+      <span class="line-label">{{ t("setting.mail_sender") }}</span>
+      <span class="line-field"><input type="email" name="mail_sender" value="{{ mail.sender }}" size="32" maxlength="254" autocomplete="off" spellcheck="false" placeholder="david@example.org">
+        {% if "mail_sender" in errors %}<span class="form-error" role="alert">{{ errors["mail_sender"] }}</span>{% endif %}</span>
+    </label>
+    <p class="unit">{{ t("mail.sender_hint") }}</p>
+  </fieldset>
+  <div class="form-error" role="alert"></div>
+  <div class="form-foot">
+    {% if saved %}<span class="saved">{{ icon("check") }}{{ t("ok.saved") }}</span>{% endif %}
+    <a class="btn outline" href="/admin/settings?tab=mail">{{ t("ui.cancel") }}</a>
+    <button type="submit" class="btn">{{ t("ui.save") }}</button>
+  </div>
+</form>
+<form id="mail-test" class="settings-form" method="post" action="/admin/rpc/mail.test"
+      hx-post="/admin/rpc/mail.test" hx-target="#mail-tab" hx-swap="outerHTML" hx-disabled-elt="find button">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset class="line-group">
+    <legend>{{ t("mail.test") }}</legend>
+    <p class="unit">{{ t("mail.test_hint") }}</p>
+    <label class="line">
+      <span class="line-label">{{ t("mail.test_to") }}</span>
+      <span class="line-field"><input type="email" name="to" required size="32" maxlength="254" autocomplete="email" spellcheck="false">
+        <button type="submit" class="btn outline">{{ t("mail.test_send") }}</button></span>
+    </label>
+    {% if test_result %}<p class="message {% if test_ok %}ok{% else %}error{% endif %}" role="status" data-test-result="{% if test_ok %}ok{% else %}error{% endif %}">{{ test_result }}</p>{% endif %}
+  </fieldset>
+</form>
+</div>

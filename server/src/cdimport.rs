@@ -45,10 +45,14 @@ pub const ERROR_CODES: &[&str] = &[
     "invalid_query",
     "invalid_release",
     "lookup_failed",
+    "no_discogs_token",
+    "no_cover",
+    "invalid_barcode",
     "not_found",
     "invalid_job",
     "job_closed",
     "invalid_meta",
+    "duplicate_file_names",
     "track_numbers",
     "unreadable_file",
     "format_mismatch",
@@ -821,6 +825,115 @@ pub async fn fetch_cover(store: &Store, cd: &CdService, set: &CdSettings, mbid: 
     Ok(bytes.and_then(|b| crate::profile::sniff_image(&b).filter(|m| *m != "image/webp").map(|m| (b, m))))
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Discogs (`discogs.rs`): the fallback by barcode, the search by hand and the covers. Everything needs the token.
+
+/// One request to Discogs, with the token, through the cache. The token is not part of the key. `Ok(None)` is "not there".
+async fn discogs_cached(store: &Store, cd: &CdService, set: &CdSettings, key: &str, service: Service, url: String, max: usize) -> std::result::Result<Option<Vec<u8>>, Refusal> {
+    if !set.discogs_ready {
+        return Err(Refusal(409, "no_discogs_token"));
+    }
+    if let Some(hit) = store.cd_cache_get(key).await.map_err(|_| Refusal(500, "internal"))? {
+        return Ok(hit);
+    }
+    let lookup = Arc::clone(&cd.lookup);
+    let auth = crate::discogs::auth_value(&set.discogs_token);
+    let answer = tokio::task::spawn_blocking(move || lookup.get_with(service, &url, &crate::discogs::user_agent(), &[("Authorization", auth.as_str())], max)).await.map_err(|_| Refusal(500, "internal"))?;
+    match answer {
+        Ok(body) => {
+            store.cd_cache_put(key, body.as_deref()).await.map_err(|_| Refusal(500, "internal"))?;
+            Ok(body)
+        }
+        Err(e) => {
+            tracing::info!(error = %e, "Discogs lookup failed");
+            Err(Refusal(502, "lookup_failed"))
+        }
+    }
+}
+
+/// A search on Discogs by what a person typed (a barcode, a catalogue number or words, see `discogs::Query`). The results have no tracks:
+/// a release is read when it is chosen ([`discogs_release`]). A search by catalogue number that finds nothing is tried again as words.
+pub async fn discogs_search(store: &Store, cd: &CdService, set: &CdSettings, typed: &str) -> std::result::Result<Vec<crate::discogs::Hit>, Refusal> {
+    if !set.discogs_ready {
+        return Err(Refusal(409, "no_discogs_token"));
+    }
+    let query = crate::discogs::Query::of(typed).ok_or(Refusal(422, "invalid_query"))?;
+    let mut hits = discogs_search_once(store, cd, set, &query).await?;
+    if hits.is_empty()
+        && let crate::discogs::Query::Catno(t) = &query
+    {
+        hits = discogs_search_once(store, cd, set, &crate::discogs::Query::Text(t.clone())).await?;
+    }
+    Ok(hits)
+}
+
+async fn discogs_search_once(store: &Store, cd: &CdService, set: &CdSettings, query: &crate::discogs::Query) -> std::result::Result<Vec<crate::discogs::Hit>, Refusal> {
+    let url = crate::discogs::search_url(crate::discogs::DEFAULT_URL, query);
+    let body = discogs_cached(store, cd, set, &format!("dg:search:{}", query.key()), Service::Discogs, url, crate::discogs::MAX_JSON_BYTES).await?;
+    match body {
+        None => Ok(Vec::new()),
+        Some(bytes) => crate::discogs::parse_search(&String::from_utf8_lossy(&bytes)).map_err(|e| {
+            tracing::info!(error = %e, "Discogs search: the answer could not be read");
+            Refusal(502, "lookup_failed")
+        }),
+    }
+}
+
+/// One release of Discogs with its tracks and its picture; `None` if Discogs has no such release.
+pub async fn discogs_release(store: &Store, cd: &CdService, set: &CdSettings, id: u64) -> std::result::Result<Option<crate::discogs::Release>, Refusal> {
+    if !crate::discogs::is_release_id(id) {
+        return Err(Refusal(422, "invalid_release"));
+    }
+    let url = crate::discogs::release_url(crate::discogs::DEFAULT_URL, id);
+    let Some(bytes) = discogs_cached(store, cd, set, &format!("dg:release:{id}"), Service::Discogs, url, crate::discogs::MAX_JSON_BYTES).await? else { return Ok(None) };
+    crate::discogs::parse_release(&String::from_utf8_lossy(&bytes)).map(Some).map_err(|e| {
+        tracing::info!(error = %e, release = id, "Discogs release: the answer could not be read");
+        Refusal(502, "lookup_failed")
+    })
+}
+
+/// The fallback when MusicBrainz knows nothing of a disc (project owner, 2026-12-08): the releases of Discogs with the barcode of the case,
+/// each only if one of its discs has as many tracks as this disc and every length Discogs gives is within five seconds of the disc's
+/// (`discogs::fits`). No barcode, no token: nothing. A search by title or artist is never made here.
+pub async fn discogs_by_barcode(store: &Store, cd: &CdService, set: &CdSettings, barcode: &str, toc: &Toc) -> std::result::Result<Vec<Candidate>, Refusal> {
+    let code = crate::gtin::parse(barcode).ok_or(Refusal(422, "invalid_barcode"))?;
+    let hits = discogs_search_once(store, cd, set, &crate::discogs::Query::Barcode(code)).await?;
+    let lengths = crate::discogs::toc_lengths_ms(toc);
+    let mut out = Vec::new();
+    for hit in hits.iter().take(crate::discogs::MAX_BARCODE_RELEASES) {
+        if let Some(release) = discogs_release(store, cd, set, hit.id).await?
+            && let Some(c) = release.matching(&lengths)
+        {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
+/// The picture of a Discogs release (the primary one, else the first), as a JPEG or PNG no larger than the cover size of the settings
+/// (`cd_cover_px`; a larger picture is made smaller, as the Cover Art Archive gives its covers in that size). Refusals:
+/// `no_discogs_token`, `not_found` (no such release), `no_cover` (the release has no picture), `bad_cover` (not a JPEG or PNG, or too
+/// large), `lookup_failed`.
+pub async fn discogs_cover(store: &Store, cd: &CdService, set: &CdSettings, id: u64) -> std::result::Result<(Vec<u8>, &'static str), Refusal> {
+    let release = discogs_release(store, cd, set, id).await?.ok_or(Refusal(404, "not_found"))?;
+    let url = release.image.ok_or(Refusal(404, "no_cover"))?;
+    let bytes = discogs_cached(store, cd, set, &format!("dg:image:{id}"), Service::DiscogsImage, url, crate::tags::MAX_COVER_BYTES).await?.ok_or(Refusal(404, "no_cover"))?;
+    let mime = crate::profile::sniff_image(&bytes).filter(|m| *m == "image/jpeg" || *m == "image/png").ok_or(Refusal(422, "bad_cover"))?;
+    let px = set.cover_px;
+    let fitted = tokio::task::spawn_blocking(move || shrink_cover(bytes, mime, px)).await.map_err(|_| Refusal(500, "internal"))?;
+    Ok(fitted)
+}
+
+/// A cover whose longer side is above `px` becomes a JPEG of that size; a smaller one stays as it is, byte for byte.
+fn shrink_cover(bytes: Vec<u8>, mime: &'static str, px: u32) -> (Vec<u8>, &'static str) {
+    let Ok(image) = image::load_from_memory(&bytes) else { return (bytes, mime) };
+    if image.width() <= px && image.height() <= px {
+        return (bytes, mime);
+    }
+    let out = crate::picture_render::encode(&crate::picture_render::fit(image, px), 90);
+    if out.is_empty() { (bytes, mime) } else { (out, "image/jpeg") }
+}
+
 /// The folder an import goes to: the first existing folder of the kind, else the development library.
 pub async fn import_root(store: &Store, library: Option<&Path>, kind: &str) -> std::result::Result<PathBuf, Refusal> {
     let state = store.import_state().await.map_err(|_| Refusal(500, "internal"))?;
@@ -974,11 +1087,49 @@ pub fn tag_title(s: &CdSettings, title: &str, number: u32, stem: &str) -> String
     if t.is_empty() { format!("Track {number:02}") } else { t.to_owned() }
 }
 
-/// The file name (with the ending) of a track, by the file scheme.
+/// The file name (with the ending) of a track, by the file scheme. A name longer than `upload::NAME_MAX` is shortened in its texts
+/// (the longest of title, album, track title, author, narrator first), never in the rest of the scheme: the numbers of disc and track
+/// at its end stay, so that the files of a CD with a very long title keep distinct names.
 pub fn file_name_of(m: &Meta, s: &CdSettings, t: &StagedTrack) -> String {
-    let stem = cd_settings::clean(&cd_settings::render(&s.file_pattern, &values_for(m, t, None, true)));
+    let max = crate::upload::NAME_MAX;
+    let mut v = values_for(m, t, None, true);
+    let mut stem = crate::upload::clean_chars(&cd_settings::render(&s.file_pattern, &v));
+    for _ in 0..50 {
+        let over = stem.chars().count().saturating_sub(max);
+        if over == 0 {
+            break;
+        }
+        // The longest text that the scheme uses; title and album are the same value, so either is cut as the scheme has it.
+        let used = |k: &&str| s.file_pattern.contains(&format!("{{{k}"));
+        let Some(key) = ["title", "album", "track_title", "author", "narrator"].into_iter().filter(used).max_by_key(|k| v[k].chars().count()) else { break };
+        let len = v[key].chars().count();
+        if len <= 1 {
+            break;
+        }
+        let keep = len.saturating_sub(over).max(len / 2).max(1);
+        let cut: String = v[key].chars().take(keep).collect();
+        let cut = cut.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '-' | '_' | '.' | '(' | '/')).to_owned();
+        v.insert(key, if cut.is_empty() { v[key].chars().take(1).collect() } else { cut });
+        stem = crate::upload::clean_chars(&cd_settings::render(&s.file_pattern, &v));
+    }
+    let stem: String = stem.chars().take(max).collect();
     let stem = if stem.is_empty() { format!("CD{:02}_TR{:02}", m.disc, t.number) } else { stem };
     format!("{stem}.{}", s.extension)
+}
+
+/// Refuses (`422 duplicate_file_names`) when two tracks of the CD would get the same file name by the file scheme: checked before the disc
+/// is read, so that a rip never ends with files that cannot be placed.
+pub fn check_names(m: &Meta, s: &CdSettings) -> std::result::Result<(), Refusal> {
+    let mut names: Vec<String> = m
+        .tracks
+        .iter()
+        .map(|t| file_name_of(m, s, &StagedTrack { number: t.number, title: t.title.clone().unwrap_or_default(), path: PathBuf::new() }))
+        .collect();
+    names.sort_unstable();
+    if names.windows(2).any(|w| w[0] == w[1]) {
+        return Err(Refusal(422, "duplicate_file_names"));
+    }
+    Ok(())
 }
 
 /// The book folder and the folder the files of this disc go into, below `root`.
@@ -1080,7 +1231,7 @@ pub fn place(job: &PlaceJob) -> std::result::Result<Placed, Refusal> {
     let mut names: Vec<&String> = named.iter().map(|(_, n)| n).collect();
     names.sort();
     if names.windows(2).any(|w| w[0] == w[1]) {
-        return Err(Refusal(422, "invalid_meta"));
+        return Err(Refusal(422, "duplicate_file_names"));
     }
     for (t, file) in &named {
         let stem = file.strip_suffix(&format!(".{}", s.extension)).unwrap_or(file);
@@ -1299,6 +1450,32 @@ mod place_tests {
             allow_gaps: true,
             tracks: numbers.iter().map(|n| MetaTrack { number: *n, title: None, file: format!("{n:02}.mp3") }).collect(),
         }
+    }
+
+    /// A title of 178 characters (a real CD of Bach cantatas): every file keeps its own name, with the numbers of disc and track at the end,
+    /// and no name is longer than a cleaned name may be.
+    #[test]
+    fn a_very_long_title_is_shortened_but_the_track_numbers_stay() {
+        let set = CdSettings::defaults();
+        let mut m = meta(&(1..=16).collect::<Vec<_>>());
+        m.author = "Johann Sebastian Bach".into();
+        m.album = "Die Bach Kantante, Vol. 7: Lobet Gott in seinen Reichen (Himmelfahrts-Oratorium) BWV 11 / Was Gott tut, das ist wohlgetan III (BWV 100) / Bekennen will ich seinen Namen (BWV 200)".into();
+        m.disc = 1;
+        m.discs_total = Some(1);
+        let names: Vec<String> = m.tracks.iter().map(|t| file_name_of(&m, &set, &StagedTrack { number: t.number, title: String::new(), path: PathBuf::new() })).collect();
+        for (i, n) in names.iter().enumerate() {
+            let stem = n.strip_suffix(".mp3").unwrap();
+            assert!(stem.ends_with(&format!("_CD01_TR{:02}", i + 1)), "{n}");
+            assert!(stem.starts_with("Johann Sebastian Bach_Die Bach Kantante, Vol. 7_ Lobet Gott"), "{n}");
+            assert!(stem.chars().count() <= crate::upload::NAME_MAX, "{n}");
+        }
+        assert_eq!(check_names(&m, &set), Ok(()));
+        // A short title is left as it is.
+        assert_eq!(file_name_of(&meta(&[2]), &set, &StagedTrack { number: 2, title: String::new(), path: PathBuf::new() }), "Ken Follett_Sturz der Titanen_CD02_TR02.mp3");
+        // A scheme without the track number gives every track the same name: refused before the disc is read.
+        let mut flat = set.clone();
+        flat.file_pattern = "{author}_{title}".into();
+        assert_eq!(check_names(&m, &flat), Err(Refusal(422, "duplicate_file_names")));
     }
 
     #[test]

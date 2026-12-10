@@ -22,7 +22,8 @@ use crate::tags;
 /// Tracks written per transaction, so the write connection is never held long.
 const TRACK_CHUNK: usize = 100;
 
-const AUDIO_EXTENSIONS: &[&str] = &["mp3", "m4a", "m4b", "flac", "ogg", "opus"];
+/// The audio files the library takes: the one list for the scan, the upload, the reading of a data CD and the other tools.
+pub const AUDIO_EXTENSIONS: &[&str] = &["mp3", "m4a", "m4b", "flac", "ogg", "opus"];
 
 #[derive(Debug, Clone, Default)]
 pub struct FoundTrack {
@@ -77,6 +78,8 @@ pub struct ScanReport {
     pub tracks_removed: usize,
     /// Albums taken out of the library because their files are gone from the disk (`prune.rs`).
     pub books_removed: usize,
+    /// Albums that were a disc folder of another album and went into it (a CD imported alone, then put into the folder of its work).
+    pub books_folded: usize,
     /// Books released by the rating rule "recommendation".
     pub books_released: usize,
     /// Albums that could not be imported (they are logged and skipped).
@@ -103,6 +106,7 @@ impl ScanReport {
         self.tracks_unchanged += other.tracks_unchanged;
         self.tracks_removed += other.tracks_removed;
         self.books_removed += other.books_removed;
+        self.books_folded += other.books_folded;
         self.books_released += other.books_released;
         self.books_failed += other.books_failed;
         self.problems.extend(other.problems.iter().cloned());
@@ -184,11 +188,27 @@ impl Store {
             .filter(|(_, file)| !present.contains(file.as_str()))
             .collect();
 
+        // A file whose disc or number changed (its folder `CD n` says another disc now) is put aside first, so that it may take a
+        // place another file held before (on a disc number no CD has; the table takes no number below 1); the loop below writes its new place.
+        let moved: Vec<&str> = found.tracks.iter().filter(|t| existing.get(&t.file).is_some_and(|e| e.place != (t.disc, t.number))).map(|t| t.file.as_str()).collect();
+        if !moved.is_empty() {
+            let txn = self.db.writer.begin().await?;
+            for file in &moved {
+                txn.execute_raw(Statement::from_sql_and_values(
+                    DbBackend::Sqlite,
+                    "UPDATE track SET disc = 1000000 + id WHERE book_id = ? AND file = ?",
+                    [Value::from(book_id), Value::from(file.to_string())],
+                ))
+                .await?;
+            }
+            txn.commit().await?;
+        }
+
         for chunk in found.tracks.chunks(TRACK_CHUNK) {
             let txn = self.db.writer.begin().await?;
             for t in chunk {
-                match existing.get(&t.file) {
-                    Some(&(mtime, size, known)) if mtime == t.mtime && size == t.size_bytes => {
+                match existing.get(&t.file).map(|e| (e.mtime, e.size, e.known, e.place)) {
+                    Some((mtime, size, known, place)) if mtime == t.mtime && size == t.size_bytes && place == (t.disc, t.number) => {
                         report.tracks_unchanged += 1;
                         // A row from before the format was kept: only the format columns are written, the rest of the row stays as it is.
                         if !known && !t.format.is_empty() {
@@ -226,9 +246,50 @@ impl Store {
             }
             txn.commit().await?;
         }
+
+        // A disc folder of this album that was an album of its own before (a CD imported alone, then put into the folder of its work)
+        // goes into this one: else the same files would be two albums.
+        let discs: std::collections::BTreeSet<&str> = found.tracks.iter().filter_map(|t| t.file.split_once('/').map(|(dir, _)| dir)).collect();
+        for dir in discs {
+            if self.fold_disc_album(book_id, &format!("{}/{dir}", found.folder), dir).await? {
+                report.books_folded += 1;
+            }
+        }
         Ok(())
     }
 
+    /// Puts the album at `folder` (a disc folder `dir` of the album `keep`) into `keep`: progress, favourites and releases move over
+    /// (unless `keep` has an entry of its own), a position goes to the same file in `keep`; then the old album goes.
+    /// `false` if there is no such album.
+    async fn fold_disc_album(&self, keep: i64, folder: &str, dir: &str) -> Result<bool> {
+        let row = self
+            .db
+            .reader
+            .query_one_raw(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT id FROM book WHERE folder = ? AND id <> ?",
+                [Value::from(folder.to_owned()), Value::from(keep)],
+            ))
+            .await?;
+        let Some(old) = row.map(|r| r.try_get_by_index::<i64>(0)).transpose()? else {
+            return Ok(false);
+        };
+        let txn = self.db.writer.begin().await?;
+        let run = |sql: &'static str, values: Vec<Value>| Statement::from_sql_and_values(DbBackend::Sqlite, sql, values);
+        txn.execute_raw(run(
+            "UPDATE OR IGNORE progress SET book_id = ?1, \
+               track_id = (SELECT k.id FROM track k JOIN track o ON o.id = progress.track_id WHERE k.book_id = ?1 AND k.file = ?2 || '/' || o.file) \
+             WHERE book_id = ?3 AND EXISTS (SELECT 1 FROM track k JOIN track o ON o.id = progress.track_id WHERE k.book_id = ?1 AND k.file = ?2 || '/' || o.file)",
+            vec![keep.into(), dir.to_owned().into(), old.into()],
+        ))
+        .await?;
+        txn.execute_raw(run("UPDATE OR IGNORE favorite SET book_id = ? WHERE book_id = ?", vec![keep.into(), old.into()])).await?;
+        txn.execute_raw(run("UPDATE OR IGNORE book_release SET book_id = ? WHERE book_id = ?", vec![keep.into(), old.into()])).await?;
+        txn.commit().await?;
+        self.delete_book(old).await?;
+        tracing::info!(album = old, into = keep, folder, "a disc folder that was an album of its own went into the album of its work");
+        Ok(true)
+    }
 }
 
 /// (disc, number) and file of the tracks the database holds for a book.
@@ -273,24 +334,32 @@ async fn rename_track(conn: &impl ConnectionTrait, book_id: i64, old_file: &str,
 async fn existing_tracks(
     conn: &impl ConnectionTrait,
     book_id: i64,
-) -> Result<HashMap<String, (i64, i64, bool)>> {
+) -> Result<HashMap<String, Existing>> {
     let values: [Value; 1] = [book_id.into()];
     let rows = conn
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
-            "SELECT file, mtime, size_bytes, format <> '' FROM track WHERE book_id = ?",
+            "SELECT file, mtime, size_bytes, format <> '', disc, number FROM track WHERE book_id = ?",
             values,
         ))
         .await?;
     let mut map = HashMap::new();
     for row in rows {
         let file: String = row.try_get_by_index(0)?;
-        let mtime: i64 = row.try_get_by_index(1)?;
-        let size: i64 = row.try_get_by_index(2)?;
-        let known: bool = row.try_get_by_index(3)?;
-        map.insert(file, (mtime, size, known));
+        map.insert(
+            file,
+            Existing { mtime: row.try_get_by_index(1)?, size: row.try_get_by_index(2)?, known: row.try_get_by_index(3)?, place: (row.try_get_by_index(4)?, row.try_get_by_index(5)?) },
+        );
     }
     Ok(map)
+}
+
+/// What the library holds of a file: its time and size, whether its format is known, and its (disc, number).
+struct Existing {
+    mtime: i64,
+    size: i64,
+    known: bool,
+    place: (i64, i64),
 }
 
 async fn upsert_author(conn: &impl ConnectionTrait, name: &str) -> Result<i64> {
@@ -314,14 +383,16 @@ async fn upsert_author(conn: &impl ConnectionTrait, name: &str) -> Result<i64> {
 impl Store {
     /// A book that was moved to another folder keeps its id (and with it the listening progress):
     /// the folder, the author, the title and the kind follow the move.
-    pub async fn relocate_book(&self, id: i64, folder: &str, author: &str, title: &str) -> Result<()> {
+    pub async fn relocate_book(&self, id: i64, folder: &str, author: &str, title: &str, kind: &str) -> Result<()> {
+        self.move_documents(id, folder).await?;
         let author_id = upsert_author(&self.db.writer, author).await?;
-        let values: [Value; 5] = [folder.to_owned().into(), author_id.into(), title.to_owned().into(), "audiobook".to_owned().into(), id.into()];
+        let values: [Value; 6] = [folder.to_owned().into(), author_id.into(), title.to_owned().into(), kind.to_owned().into(), kind.to_owned().into(), id.into()];
+        // Music has no narrator (the composer tag names the composer there), so it goes with the move to the music.
         self.db
             .writer
             .execute_raw(Statement::from_sql_and_values(
                 DbBackend::Sqlite,
-                "UPDATE book SET folder = ?, author_id = ?, title = ?, kind = ? WHERE id = ?",
+                "UPDATE book SET folder = ?, author_id = ?, title = ?, kind = ?, narrator = CASE WHEN ? = 'music' THEN NULL ELSE narrator END WHERE id = ?",
                 values,
             ))
             .await?;
@@ -330,6 +401,33 @@ impl Store {
 }
 
 impl Store {
+    /// The documents of an album (`book_ebook`) go with its folder: their paths follow the move, so the place read in them stays.
+    /// Called before the folder of the book is changed.
+    async fn move_documents(&self, id: i64, folder: &str) -> Result<()> {
+        let Some(old) = self.book_folder(id).await? else { return Ok(()) };
+        if old == folder {
+            return Ok(());
+        }
+        // `book.folder` is relative to an import folder; the paths of the documents are whole. The new folder is in the import folder
+        // where it is now (a move to the music changes the import folder too).
+        let roots = self.album_roots().await?;
+        let Some(new) = roots.iter().map(|r| r.join(folder)).find(|p| p.is_dir()) else { return Ok(()) };
+        let new = new.to_string_lossy().trim_end_matches('/').to_owned();
+        for root in &roots {
+            let old = root.join(&old).to_string_lossy().trim_end_matches('/').to_owned();
+            let values: [Value; 4] = [new.clone().into(), (old.chars().count() as i64 + 1).into(), id.into(), format!("{old}/").into()];
+            self.db
+                .writer
+                .execute_raw(Statement::from_sql_and_values(
+                    DbBackend::Sqlite,
+                    "UPDATE ebook SET path = ? || substr(path, ?) WHERE id IN (SELECT ebook_id FROM book_ebook WHERE book_id = ?) AND substr(path, 1, length(?4)) = ?4",
+                    values,
+                ))
+                .await?;
+        }
+        Ok(())
+    }
+
     /// After the tags of a whole album were written: its author, title and narrator follow the tags of its first file at once (the tags decide,
     /// the folder is only the filing), not only after the next scan, which waits and does not run while the import is locked.
     /// What the tags do not say stays as it is. Reads the file (blocking, in a task of its own).
@@ -353,6 +451,7 @@ impl Store {
 
     /// A book whose folder, author and title changed by a rename; unlike `relocate_book` the kind stays.
     pub async fn rename_book(&self, id: i64, folder: &str, author: &str, title: &str) -> Result<()> {
+        self.move_documents(id, folder).await?;
         let author_id = upsert_author(&self.db.writer, author).await?;
         let values: [Value; 4] = [folder.to_owned().into(), author_id.into(), title.to_owned().into(), id.into()];
         self.db
@@ -363,20 +462,38 @@ impl Store {
     }
 }
 
+/// One CD of `merge_books`: the album, the number it gets, and the folder its files lay in below the album, if any.
+#[derive(Debug, Clone)]
+pub struct MergedDisc {
+    pub id: i64,
+    pub disc: i64,
+    pub inner: Option<String>,
+}
+
 impl Store {
     /// Puts the CDs of one work together: the tracks of every album in `discs` (`(book id, disc)`)
     /// move into the book `keep`, as disc folders `CD n`, and the other books go. What the family
     /// listened to stays: progress, favourites and releases of a CD move to the book that remains
     /// (unless the book has an entry of its own). All or nothing.
-    pub async fn merge_books(&self, keep: i64, discs: &[(i64, i64)], folder: &str, author: &str, title: &str, kind: &str) -> Result<()> {
+    pub async fn merge_books(&self, keep: i64, discs: &[MergedDisc], folder: &str, author: &str, title: &str, kind: &str) -> Result<()> {
         let author_id = upsert_author(&self.db.writer, author).await?;
         let txn = self.db.writer.begin().await?;
         let run = |sql: &'static str, values: Vec<Value>| Statement::from_sql_and_values(DbBackend::Sqlite, sql, values);
-        for &(id, disc) in discs {
-            // The disc and the new place of the files first: the tracks of two discs may share numbers.
-            txn.execute_raw(run("UPDATE track SET disc = ?, file = 'CD ' || ? || '/' || file WHERE book_id = ?", vec![disc.into(), disc.into(), id.into()])).await?;
+        for d in discs {
+            // The disc and the new place of the files first: the tracks of two discs may share numbers. A CD whose files lay in a
+            // folder of their own (`CD 6/`) loses that folder: only it moved.
+            let skip = d.inner.as_ref().map_or(0, |inner| inner.chars().count() as i64 + 1);
+            // Only the files in that folder: an album of several CDs in folders of their own comes as one entry for each.
+            let inner = d.inner.as_ref().map(|i| format!("{i}/")).unwrap_or_default();
+            txn.execute_raw(run(
+                "UPDATE track SET disc = ?, file = 'CD ' || ? || '/' || substr(file, ? + 1) WHERE book_id = ? AND substr(file, 1, ?) = ?",
+                vec![d.disc.into(), d.disc.into(), skip.into(), d.id.into(), skip.into(), inner.into()],
+            ))
+            .await?;
         }
-        for &(id, _) in discs.iter().filter(|(id, _)| *id != keep) {
+        let mut gone: Vec<i64> = discs.iter().map(|d| d.id).filter(|id| *id != keep).collect();
+        gone.dedup();
+        for id in gone {
             txn.execute_raw(run("UPDATE track SET book_id = ? WHERE book_id = ?", vec![keep.into(), id.into()])).await?;
             for table in ["progress", "favorite", "book_release"] {
                 let sql: &'static str = match table {
@@ -758,7 +875,9 @@ fn read_track(path: &Path, file: &str, ordinal: i64, disc_hint: Option<i64>) -> 
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
 
-    let (disc, number) = parse_disc_track(&stem).unwrap_or_else(|| {
+    // The folder `CD n` says the disc before the name of the file: a CD read as the wrong one keeps its `_CD01_` in the
+    // file names when it is put where it belongs; the number of the track in the name stays right.
+    let (disc, number) = parse_disc_track(&stem).map(|(d, n)| (disc_hint.unwrap_or(d), n)).unwrap_or_else(|| {
         let disc = disc_hint.or_else(|| tag.and_then(|t| t.disk()).map(i64::from)).unwrap_or(1);
         let number = tag.and_then(|t| t.track()).map(i64::from).unwrap_or(ordinal);
         // The rips store disc and track as one number: 101 = disc 1, track 1.

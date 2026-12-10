@@ -41,7 +41,7 @@ async fn env() -> Env {
     let admin_token = store.create_mcp_token("llm", true, admin).await.unwrap();
     let reader_token = store.create_mcp_token("reader", false, admin).await.unwrap();
     let member_token = store.create_mcp_token("anna", true, member).await.unwrap();
-    let router = router(McpState { store: store.clone(), library: Some(library.path().to_owned()), cd: cd.clone() });
+    let router = router(McpState { store: store.clone(), library: Some(library.path().to_owned()), cd: cd.clone(), uploads: None });
     Env { router, store, cd, drive, library, admin_token, reader_token, member_token, _dir: dir }
 }
 

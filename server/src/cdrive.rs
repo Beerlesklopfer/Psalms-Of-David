@@ -872,7 +872,8 @@ pub async fn auto_import(cd: CdService, store: Store, library: Option<PathBuf>, 
         discs_total: Some(candidate.discs_total),
         narrator: candidate.narrators.first().cloned(),
         year: candidate.year.clone(),
-        mbid: Some(candidate.release_id.clone()),
+        // A disc known by its CD-Text alone has no release: no id, rather than an empty one that is refused.
+        mbid: Some(candidate.release_id.clone()).filter(|id| !id.is_empty()),
         tracks: candidate.tracks.iter().map(|t| t.title.clone()).collect(),
         device: Some(d.device.clone()),
         auto: true,
@@ -909,6 +910,9 @@ pub struct RipRequest {
     /// The MusicBrainz release (for the cover).
     #[serde(alias = "release_id")]
     pub mbid: Option<String>,
+    /// The Discogs release (its number), for the cover (its primary picture, else the first) and, without a barcode, for the EAN.
+    /// Needs the Discogs token; `mbid` wins when both are given.
+    pub discogs_release: Option<u64>,
     /// The EAN/UPC from the case (EAN-8, UPC-A, EAN-13 or GTIN-14, the check digit must be right: `422 invalid_barcode`), written into the
     /// tags. Without it the EAN of the chosen MusicBrainz release is taken, if there is one.
     #[serde(alias = "ean")]
@@ -1171,6 +1175,9 @@ async fn rip_inner(store: &Store, cd: &CdService, library: Option<PathBuf>, user
         (req.author.clone(), req.title.clone(), req.disc.unwrap_or(1), req.discs_total, kind.clone(), selected)
     };
     // The photo of the case that becomes the cover: read now, the photos go when the rip ends.
+    if req.discogs_release.is_some_and(|id| !crate::discogs::is_release_id(id)) {
+        return Err(Refusal(422, "invalid_release").into());
+    }
     let photo_cover = match req.cover_photo {
         None => None,
         Some(n) => {
@@ -1208,6 +1215,10 @@ async fn rip_inner(store: &Store, cd: &CdService, library: Option<PathBuf>, user
             .collect(),
     };
     cdimport::check_meta(&meta)?;
+    // Two tracks with the same file name could never be placed: refused before the disc is read (a healing rip keeps the names that are there).
+    if !healing {
+        cdimport::check_names(&meta, &set)?;
+    }
     let tracks_total = meta.tracks.len();
     let root = cdimport::import_root(store, library.as_deref(), &kind).await?;
     // Nothing is overwritten: the tracks that are in the library already are named before the disc is read.
@@ -1420,7 +1431,7 @@ async fn rip_inner(store: &Store, cd: &CdService, library: Option<PathBuf>, user
     let (store2, cd2) = (store.clone(), cd.clone());
     let library_for_task = library.clone();
     let job_id = job.id;
-    let plan = RipPlan { dir: dir.clone(), manifest: Arc::new(Mutex::new(manifest)), resume, lengths, done_before, heal: heal_plan, stats: stats.clone(), ring_bytes, photo_cover };
+    let plan = RipPlan { dir: dir.clone(), manifest: Arc::new(Mutex::new(manifest)), resume, lengths, done_before, heal: heal_plan, stats: stats.clone(), ring_bytes, photo_cover, discogs_release: req.discogs_release };
     // The photos of the disc belong to this rip now: its end ends them.
     cd.photos.attach_job(&disc_id, job.id);
     tokio::spawn(async move {
@@ -1555,15 +1566,21 @@ fn rip_plan_json(v: &RipPlanView) -> serde_json::Value {
         warnings.push("an interrupted rip of this disc is waiting; its finished tracks are taken over".to_owned());
     }
     // Which cover the files get: a photo of the case wins over the picture of the release (as the rip does it).
-    let cover = match (v.req.cover_photo, &m.mbid) {
-        (Some(n), _) => format!("photo {n}"),
-        (None, Some(mbid)) if set.lookup_ready => format!("MusicBrainz release {mbid}"),
-        (None, Some(_)) => {
+    let cover = match (v.req.cover_photo, &m.mbid, v.req.discogs_release) {
+        (Some(n), _, _) => format!("photo {n}"),
+        (None, Some(mbid), _) if set.lookup_ready => format!("MusicBrainz release {mbid}"),
+        (None, Some(_), _) => {
             warnings.push("the cover cannot be fetched: no MusicBrainz contact address is set".to_owned());
             "none".to_owned()
         }
-        (None, None) => {
-            warnings.push("no cover: neither cover_photo nor an mbid is given (a cover can be set afterwards)".to_owned());
+        (None, None, Some(id)) if set.discogs_ready => format!("Discogs release {id}"),
+        (None, None, Some(_)) => {
+            warnings.push("the cover cannot be fetched: no Discogs token is set (CD import settings)".to_owned());
+            "none".to_owned()
+        }
+        (None, None, None) if set.discogs_ready && m.barcode.is_some() => "Discogs, the one release with the barcode that fits the disc (if there is exactly one)".to_owned(),
+        (None, None, None) => {
+            warnings.push("no cover: neither cover_photo nor an mbid nor a discogs_release is given (a cover can be set afterwards)".to_owned());
             "none".to_owned()
         }
     };
@@ -1604,6 +1621,8 @@ struct RipPlan {
     ring_bytes: u64,
     /// A photo of the case as the cover (`RipRequest::cover_photo`), read at the start.
     photo_cover: Option<(Vec<u8>, &'static str)>,
+    /// The Discogs release whose picture is the cover when there is no photo and no MusicBrainz release.
+    discogs_release: Option<u64>,
 }
 
 impl RipPlan {
@@ -1685,6 +1704,10 @@ pub async fn eject(store: &Store, cd: &CdService, device: Option<String>) -> Res
         .or_else(|| states.iter().find(|s| wanted.is_empty() || s.device == wanted))
         .map(|s| s.device.clone())
         .ok_or(Refusal(404, "no_drive"))?;
+    // A data CD that is being copied stays in until it is read.
+    if crate::datacd::is_reading(&pick) {
+        return Err(Refusal(409, "data_busy"));
+    }
     let drives = cd.drives.clone();
     let d = pick.clone();
     let result = tokio::task::spawn_blocking(move || drives.eject(&d)).await.map_err(|_| Refusal(500, "internal"))??;
@@ -1873,12 +1896,54 @@ async fn run_rip(
     }
     // A disc with a full CD-Text asks MusicBrainz nothing, not for the cover nor for the EAN, even when a release id was sent along.
     let mb_ok = set.lookup_ready && (disc_id.is_empty() || cd.drives.full_cd_text(disc_id).is_none());
-    // A photo of the case that the person chose wins over the picture of MusicBrainz.
-    let cover = match (&plan.photo_cover, &meta.mbid, mb_ok) {
-        (Some(photo), _, _) => Some(photo.clone()),
-        (None, Some(mbid), true) => cdimport::fetch_cover(store, cd, &set, mbid).await.ok().flatten(),
+    // The same rule for Discogs, and its token.
+    let discogs_ok = set.discogs_ready && (disc_id.is_empty() || cd.drives.full_cd_text(disc_id).is_none());
+    // For the cover alone Discogs is asked even for a disc with a full CD-Text: CD-Text never brings a picture (project owner, 2026-12-09).
+    let discogs_cover_ok = set.discogs_ready;
+    // A photo of the case that the person chose wins over the picture of MusicBrainz, and that over the picture of Discogs.
+    let cover = match (&plan.photo_cover, &meta.mbid, mb_ok, plan.discogs_release) {
+        (Some(photo), _, _, _) => Some(photo.clone()),
+        (None, Some(mbid), true, _) => cdimport::fetch_cover(store, cd, &set, mbid).await.ok().flatten(),
+        (None, None, _, Some(id)) if discogs_cover_ok => match cdimport::discogs_cover(store, cd, &set, id).await {
+            Ok(c) => Some(c),
+            Err(r) => {
+                tracing::info!(release = id, code = r.1, "CD rip: no cover from Discogs");
+                None
+            }
+        },
         _ => None,
     };
+    // Still no cover, and no Discogs release chosen: the release of Discogs with the barcode of the case, if exactly one of them has a
+    // disc that fits this one (`discogs_by_barcode`; no guesses).
+    let cover = match cover {
+        None if discogs_cover_ok && plan.discogs_release.is_none() && plan.photo_cover.is_none() => match &meta.barcode {
+            Some(code) => match cdimport::discogs_by_barcode(store, cd, &set, code, toc).await {
+                Ok(found) if found.len() == 1 => match found[0].release_id.parse::<u64>() {
+                    Ok(id) => cdimport::discogs_cover(store, cd, &set, id).await.inspect_err(|r| tracing::info!(release = id, code = r.1, "CD rip: no cover from Discogs")).ok(),
+                    Err(_) => None,
+                },
+                Ok(found) => {
+                    tracing::info!(barcode = %code, releases = found.len(), "CD rip: no cover from Discogs, not exactly one release fits");
+                    None
+                }
+                Err(r) => {
+                    tracing::info!(barcode = %code, code = r.1, "CD rip: no cover from Discogs");
+                    None
+                }
+            },
+            None => None,
+        },
+        other => other,
+    };
+    // Without a barcode the EAN of the chosen Discogs release goes into the tags (best effort, like that of MusicBrainz below).
+    if meta.barcode.is_none()
+        && meta.mbid.is_none()
+        && discogs_ok
+        && let Some(id) = plan.discogs_release
+        && let Ok(Some(release)) = cdimport::discogs_release(store, cd, &set, id).await
+    {
+        meta.barcode = release.barcode;
+    }
     // The EAN of the chosen release goes into the tags (best effort: a rip does not fail because MusicBrainz is not reachable).
     if meta.barcode.is_none()
         && mb_ok

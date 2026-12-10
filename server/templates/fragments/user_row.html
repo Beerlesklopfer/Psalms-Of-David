@@ -30,6 +30,7 @@
           <label class="field"><input type="text" name="name" required maxlength="80" value="{{ user.name }}" placeholder=" "><span>{{ t("users.nickname") }}</span></label>
           <label class="field"><input type="text" name="first_name" maxlength="80"{% if user.first_name %} value="{{ user.first_name }}"{% endif %} placeholder=" "><span>{{ t("users.first_name") }}</span></label>
           <label class="field"><input type="text" name="last_name" maxlength="80"{% if user.last_name %} value="{{ user.last_name }}"{% endif %} placeholder=" "><span>{{ t("users.last_name") }}</span></label>
+          <label class="field"><input type="email" name="email" maxlength="254"{% if user.email %} value="{{ user.email }}"{% endif %} placeholder=" " autocomplete="off" spellcheck="false"><span>{{ t("users.email") }}</span></label>
 
           <label class="field"><select name="role">{% for r in ["admin", "member", "child", "guest"] %}<option value="{{ r }}"{% if r == user.role %} selected{% endif %}>{{ t("role." ~ r) }}</option>{% endfor %}</select><span class="raised">{{ t("users.role") }}</span></label>
           <label class="field"><input type="date" name="birth_date" min="1900-01-01"{% if user.birth_date %} value="{{ user.birth_date }}"{% endif %}><span class="raised">{{ t("users.birthday") }}</span></label>

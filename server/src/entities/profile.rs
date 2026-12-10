@@ -23,6 +23,7 @@ pub struct Model {
     pub last_name: Option<String>,
     pub language: Option<String>,
     pub birth_date: Option<String>,
+    pub email: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

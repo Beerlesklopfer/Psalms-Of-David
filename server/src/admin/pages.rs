@@ -21,6 +21,7 @@ use crate::store::Store;
 const TEMPLATES: &[(&str, &str)] = &[
     ("base.html", include_str!("../../templates/base.html")),
     ("login.html", include_str!("../../templates/login.html")),
+    ("forgot.html", include_str!("../../templates/forgot.html")),
     ("overview.html", include_str!("../../templates/overview.html")),
     ("users.html", include_str!("../../templates/users.html")),
     ("books.html", include_str!("../../templates/books.html")),
@@ -63,6 +64,7 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("fragments/cd_import.html", include_str!("../../templates/fragments/cd_import.html")),
     ("fragments/settings_cdimport.html", include_str!("../../templates/fragments/settings_cdimport.html")),
     ("fragments/settings_photos.html", include_str!("../../templates/fragments/settings_photos.html")),
+    ("fragments/settings_mail.html", include_str!("../../templates/fragments/settings_mail.html")),
     ("fragments/choice.html", include_str!("../../templates/fragments/choice.html")),
     ("user_photos.html", include_str!("../../templates/user_photos.html")),
     ("fragments/settings_llm.html", include_str!("../../templates/fragments/settings_llm.html")),
@@ -103,11 +105,13 @@ pub struct View<'a> {
     pub me: Option<&'a crate::web::Me>,
     /// Seconds until the next try after wrong PINs, for the countdown of the sign-in page.
     pub wait_s: Option<i64>,
+    /// The sign-in page offers the link for a forgotten password (only when the server can send mail).
+    pub forgot: bool,
 }
 
 impl<'a> View<'a> {
     pub fn new(lang: Lang) -> View<'static> {
-        View { lang, csrf: "", message: None, me: None, wait_s: None }
+        View { lang, csrf: "", message: None, me: None, wait_s: None, forgot: false }
     }
 
     pub fn csrf(mut self, csrf: &'a str) -> Self {
@@ -125,6 +129,12 @@ impl<'a> View<'a> {
         self
     }
 
+    /// Offers the link for a forgotten password.
+    pub fn forgot(mut self, forgot: bool) -> Self {
+        self.forgot = forgot;
+        self
+    }
+
     /// The wait until the next try, shown as a countdown.
     pub fn wait(mut self, wait_s: Option<i64>) -> Self {
         self.wait_s = wait_s.filter(|&s| s > 0);
@@ -138,6 +148,7 @@ impl<'a> View<'a> {
             csrf => self.csrf,
             me => self.me.map(Serde),
             wait_s => self.wait_s,
+            forgot => self.forgot,
             wait_shown => self.wait_s.map(countdown_text),
             message => self.message.map(|(_, key)| catalog.t(key).to_owned()),
             message_kind => match self.message {
@@ -267,11 +278,19 @@ impl SettingView {
             k if crate::cd_settings::is_cd_key(k) => ("cdimport", "", s.value.clone()),
             "tls_cert" | "tls_key" | "tls_host" => ("tls", "", s.value.clone()),
             "tls_reload_s" => ("tls", "unit.seconds", s.value.clone()),
+            k if crate::mail::KEYS.contains(&k) => ("mail", "", s.value.clone()),
             _ => ("other", "", s.value.clone()),
         };
         let fixed = (s.key == "log_level").then(|| crate::logging::fixed().map(|l| l.to_string().to_lowercase())).flatten();
         let vars = crate::cd_settings::vars_of(&s.key).to_vec();
-        SettingView { key: s.key, value: s.value, shown, unit, group, confirmed: s.confirmed, fixed, vars }
+        // A secret never reaches a page: only whether one is set ("1") or not ("").
+        let (value, shown) = if crate::cd_settings::SECRET_KEYS.contains(&s.key.as_str()) || crate::mail::SECRET_KEYS.contains(&s.key.as_str()) {
+            let set = if s.value.trim().is_empty() { String::new() } else { "1".to_owned() };
+            (set.clone(), set)
+        } else {
+            (s.value, shown)
+        };
+        SettingView { key: s.key, value, shown, unit, group, confirmed: s.confirmed, fixed, vars }
     }
 
     /// The import has its own tab; its values are not listed again as plain values.
@@ -458,6 +477,39 @@ struct CandView {
     from_cd_text: bool,
     /// The EAN/UPC of the release, if MusicBrainz has one.
     barcode: Option<String>,
+    /// A release of Discogs (found by the barcode of the case): `release_id` is its number.
+    discogs: bool,
+    year: Option<String>,
+}
+
+impl CandView {
+    fn of(index: usize, c: crate::musicbrainz::Candidate) -> CandView {
+        CandView {
+            index,
+            release_id: c.release_id,
+            title: c.title,
+            author: c.author,
+            narrator: c.narrators.first().cloned().unwrap_or_default(),
+            audiobook: c.audiobook,
+            disc: c.disc,
+            discs_total: c.discs_total,
+            tracks: c.tracks.into_iter().map(|t| t.title).collect(),
+            disc_id_matched: c.disc_id_matched,
+            from_cd_text: c.from_cd_text,
+            barcode: c.barcode,
+            discogs: c.from_discogs,
+            year: c.year,
+        }
+    }
+}
+
+/// A Discogs release chosen by hand whose tracks do not match the chosen tracks of the disc: the details are taken over, the titles not.
+#[derive(Serialize)]
+struct DiscogsMismatch {
+    title: String,
+    /// The numbers of tracks of its discs (`12` or `12 + 14`).
+    release: String,
+    selected: usize,
 }
 
 /// The release that fills the form without being chosen: the only one, and only if its disc has exactly this Disc ID.
@@ -476,6 +528,9 @@ struct RipForm {
     disc: String,
     discs_total: String,
     mbid: String,
+    /// The number of the chosen Discogs release (for the cover), else empty.
+    discogs_release: String,
+    year: String,
     /// The EAN/UPC: from the case, or the one of the chosen release.
     barcode: String,
     tracks: String,
@@ -496,8 +551,21 @@ struct DrivePanel {
     cd_text: bool,
     /// The words of a search by hand (kept while the panel is drawn again).
     mbq: String,
-    /// The same as a part of a query string (`mbq=Bach%20Passion`), for the addresses of the links; empty without a search.
-    mbq_param: String,
+    /// The searches and the barcode that the links and forms of the panel send along, as a part of a query string
+    /// (`mbq=Bach%20Passion&dq=...`); empty without them.
+    keep_param: String,
+    /// The same as pairs, for hidden fields of the forms.
+    keep: Vec<(String, String)>,
+    /// There is a Discogs token: the search on Discogs is offered.
+    discogs_ready: bool,
+    /// What was typed into the search on Discogs (catalogue number, barcode or words).
+    dq: String,
+    /// The releases that search found.
+    discogs_hits: Vec<crate::discogs::Hit>,
+    /// Why the search on Discogs or the release chosen there failed (a code of `cd.err.`).
+    discogs_error: Option<&'static str>,
+    /// A release chosen on Discogs whose number of tracks does not fit.
+    discogs_mismatch: Option<DiscogsMismatch>,
     form: RipForm,
     can_rip: bool,
     /// A disc is being read: nothing may reach the drive or the MusicBrainz lookup meanwhile.
@@ -508,6 +576,10 @@ struct DrivePanel {
     pick: Option<usize>,
     /// A disc is in a drive whose tray is shut and nothing runs on it: it may be ejected.
     can_eject: bool,
+    /// The data CDs (MP3 CDs) being read into the upload queue now.
+    data_reading: Vec<crate::datacd::Reading>,
+    /// The drives of `data_reading`, to tell whether one is being read.
+    data_reading_devices: Vec<String>,
     /// The numbers that are in the library already, when a start was refused with `disc_exists`.
     taken: String,
     disc_id: String,
@@ -601,6 +673,7 @@ struct PersonalDashboard {
     language: Option<String>,
     first_name: Option<String>,
     last_name: Option<String>,
+    email: Option<String>,
     role: String,
     age_limit: Option<i64>,
     device_count: usize,
@@ -651,6 +724,7 @@ async fn personal_dashboard(store: &Store, user_id: i64) -> Result<PersonalDashb
         language: profile.language,
         first_name: profile.first_name,
         last_name: profile.last_name,
+        email: profile.email,
         role: profile.role,
         age_limit: profile.max_age,
         device_count: devices.len(),
@@ -823,6 +897,12 @@ impl AdminUi {
     /// The sign-in page.
     pub fn login<'a>(&self, view: impl Into<View<'a>>) -> Result<String> {
         self.render("login.html", view.into().context())
+    }
+
+    /// The pages of a forgotten password (no session): `stage` is `ask` (the form for the name), `sent` (the answer, the
+    /// same for everybody), `form` (the new password, with the token of the link), `bad` (the link is not good) or `done`.
+    pub fn forgot_page<'a>(&self, view: impl Into<View<'a>>, stage: &str, token: &str) -> Result<String> {
+        self.render("forgot.html", context! { stage => stage, token => token, ..view.into().context() })
     }
 
     /// A message on its own: what a procedure answers when something went wrong.
@@ -1099,7 +1179,13 @@ impl AdminUi {
                 }
             })
             .collect();
-        self.render("fragments/book_tracks.html", context! { tracks => Serde(lines), book_id => id, ..view.into().context() })
+        let documents: Vec<serde_json::Value> = store
+            .all_book_documents(id)
+            .await?
+            .iter()
+            .map(|e| serde_json::json!({ "title": e.title, "format": e.format, "size": format!("{:.1} MB", e.size_bytes as f64 / 1_000_000.0) }))
+            .collect();
+        self.render("fragments/book_tracks.html", context! { tracks => Serde(lines), documents => Serde(documents), book_id => id, ..view.into().context() })
     }
 
     /// The titles of an album with an entry of labels for each (in the tab "Edit"); the form of the window sends them with its Save.
@@ -1198,7 +1284,7 @@ impl AdminUi {
     }
 
     pub async fn settings<'a>(&self, store: &Store, cd: &crate::cdimport::CdService, view: impl Into<View<'a>>, tab: Option<&str>, mcp: Option<&str>) -> Result<String> {
-        let tab = tab.filter(|t| matches!(*t, "roles" | "values" | "llm" | "cdimport" | "photos")).unwrap_or("import");
+        let tab = tab.filter(|t| matches!(*t, "roles" | "values" | "llm" | "cdimport" | "photos" | "mail")).unwrap_or("import");
         let llm = if tab == "llm" { self.llm_context(store, mcp, None).await? } else { self.llm_context(store, None, None).await.unwrap_or_default() };
         let policies = self.policy_views(store).await?;
         let settings = self.setting_views(store).await?;
@@ -1207,8 +1293,39 @@ impl AdminUi {
         let cd = self.cd_context(store, cd, false, &HashMap::new(), 0).await?;
         let ctx = context! { tab => tab, saved => false, zones => Self::zone_names(), kinds => Self::root_kinds(&state), state => Serde(state), policies => Serde(policies), settings => Serde(settings), ..view.into().context() };
         let photo = if tab == "photos" { Some(crate::photo_settings::server_view(store, &HashMap::new()).await?) } else { None };
-        let ctx = context! { ..ctx, ..llm, ..cd, ..context! { photo => Serde(photo), errors => HashMap::<String, String>::new() } };
+        let mail = if tab == "mail" { Some(Self::mail_view(store, &HashMap::new()).await?) } else { None };
+        let ctx = context! { ..ctx, ..llm, ..cd, ..context! { photo => Serde(photo), mail => Serde(mail), test_result => None::<String>, test_ok => false, errors => HashMap::<String, String>::new() } };
         self.render("settings.html", ctx)
+    }
+
+    /// What the tab "Mail" shows: the values (a refused one as it was typed), never the password, only whether one is set.
+    async fn mail_view(store: &Store, typed: &HashMap<String, String>) -> Result<serde_json::Value> {
+        let saved = crate::mail::MailSettings::load(store).await?;
+        let pick = |key: &str, value: String| typed.get(key).cloned().unwrap_or(value);
+        Ok(serde_json::json!({
+            "host": pick("mail_host", saved.host),
+            "port": pick("mail_port", saved.port.to_string()),
+            "security": pick("mail_security", saved.security),
+            "user": pick("mail_user", saved.user),
+            "password_set": !saved.password.is_empty(),
+            "sender": pick("mail_sender", saved.sender),
+            "securities": crate::mail::SECURITIES,
+        }))
+    }
+
+    /// The tab "Mail" alone: after saving (with the refused values and their reasons) or after a test mail (with what the
+    /// mail server answered, or why it failed).
+    pub async fn settings_mail_fragment<'a>(&self, store: &Store, view: impl Into<View<'a>>, saved: bool, refused: &[(String, String, &'static str)], test: Option<(bool, String)>) -> Result<String> {
+        let view: View<'a> = view.into();
+        let cat = Catalog::new(view.lang);
+        let typed: HashMap<String, String> = refused.iter().filter(|(k, ..)| k != "mail_password").map(|(k, v, _)| (k.clone(), v.clone())).collect();
+        let errors: HashMap<String, String> = refused.iter().map(|(k, _, code)| (k.clone(), cat.t(&format!("mail.verr.{code}")).to_owned())).collect();
+        let mail = Self::mail_view(store, &typed).await?;
+        let (test_ok, test_result) = match test {
+            Some((ok, text)) => (ok, Some(text)),
+            None => (false, None),
+        };
+        self.render("fragments/settings_mail.html", context! { mail => Serde(mail), errors => errors, saved => saved, test_ok => test_ok, test_result => test_result, ..view.context() })
     }
 
     /// The tab "Photo backup" alone, as the answer to saving it; a refused value is shown as it was typed, with the reason.
@@ -1364,6 +1481,7 @@ impl AdminUi {
         &self,
         store: &Store,
         view: impl Into<View<'a>>,
+        signed_in: i64,
         default_address: &str,
         result: Option<String>,
         tls: bool,
@@ -1376,6 +1494,8 @@ impl AdminUi {
             "pairing.html",
             context! {
                 users => Serde(users),
+                // The person who is signed in is the one chosen at first: a device is mostly paired for oneself.
+                signed_in => signed_in,
                 devices => Serde(devices),
                 codes => Serde(codes),
                 events => Serde(events),
@@ -1529,6 +1649,10 @@ impl AdminUi {
         let mut errors: HashMap<String, String> = HashMap::new();
         for (key, value, code) in refused {
             errors.insert(key.clone(), verr_text(lang, key, value, code));
+            // A refused secret is not put back into its field either.
+            if crate::cd_settings::SECRET_KEYS.contains(&key.as_str()) {
+                continue;
+            }
             if let Some(v) = settings.iter_mut().find(|v| v.key == *key) {
                 v.value = value.clone();
                 v.shown = value.clone();
@@ -1708,41 +1832,35 @@ impl AdminUi {
         if let Some(id) = ready.as_ref().and_then(|d| d.disc_id.as_deref()) {
             sig_text.push_str(&format!("|{:?}", crate::cdresume::info(&crate::cdresume::dir_of(&cd.staging, id), None, 0).map(|i| (i.tracks_done, i.interrupted_at))));
         }
-        let sig = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            sig_text.hash(&mut h);
-            format!("{:016x}", h.finish())
-        };
         let mbq = q.fields.get("mbq").map(|v| v.trim().to_owned()).unwrap_or_default();
+        let dq = q.fields.get("dq").map(|v| v.trim().to_owned()).unwrap_or_default();
+        let current_disc = ready.as_ref().and_then(|d| d.disc_id.clone()).unwrap_or_default();
+        // The barcode of the case as typed into the form (sent along while the same disc is in): the key of the fallback to Discogs.
+        let case_barcode = (q.disc_id.as_deref() == Some(current_disc.as_str()) && !current_disc.is_empty())
+            .then(|| q.fields.get("barcode").and_then(|b| crate::gtin::parse(b)))
+            .flatten();
         let (mut candidates, mut lookup_error) = (Vec::new(), None);
+        let mut discogs_error: Option<&'static str> = None;
         if let Some(d) = &ready
             && let Some(toc) = &d.table
         {
             // The CD-Text of the disc answers without a contact address; MusicBrainz needs one (`lookup` says `no_contact`).
             {
                 match crate::cdimport::lookup(store, cd, &set, toc).await {
-                    Ok((_, found)) => {
-                        candidates = found
-                            .into_iter()
-                            .enumerate()
-                            .map(|(index, c)| CandView {
-                                index,
-                                release_id: c.release_id,
-                                title: c.title,
-                                author: c.author,
-                                narrator: c.narrators.first().cloned().unwrap_or_default(),
-                                audiobook: c.audiobook,
-                                disc: c.disc,
-                                discs_total: c.discs_total,
-                                tracks: c.tracks.into_iter().map(|t| t.title).collect(),
-                                disc_id_matched: c.disc_id_matched,
-                                from_cd_text: c.from_cd_text,
-                                barcode: c.barcode,
-                            })
-                            .collect()
-                    }
+                    Ok((_, found)) => candidates = found.into_iter().enumerate().map(|(index, c)| CandView::of(index, c)).collect(),
                     Err(r) => lookup_error = Some(r.1),
+                }
+                // MusicBrainz knows nothing of the disc and the barcode of the case is typed in: the releases of Discogs with that barcode
+                // whose tracks fit the disc (project owner, 2026-12-08). Never by title or artist, never without the token.
+                if candidates.is_empty()
+                    && lookup_error.is_none_or(|e| e == "no_contact")
+                    && set.discogs_ready
+                    && let Some(code) = &case_barcode
+                {
+                    match crate::cdimport::discogs_by_barcode(store, cd, &set, code, toc).await {
+                        Ok(found) => candidates = found.into_iter().enumerate().map(|(index, c)| CandView::of(index, c)).collect(),
+                        Err(r) => discogs_error = Some(r.1),
+                    }
                 }
                 // Words typed by hand: the releases that MusicBrainz finds for them follow those that the disc found. Not for a disc with a
                 // full CD-Text: it is not looked up anywhere else.
@@ -1750,22 +1868,12 @@ impl AdminUi {
                     match crate::cdimport::search(store, cd, &set, &mbq).await {
                         Ok(found) => {
                             for c in found {
-                                if !candidates.iter().any(|k: &CandView| k.release_id == c.release_id) {
-                                    let index = candidates.len();
-                                    candidates.push(CandView {
-                                        index,
-                                        release_id: c.release_id,
-                                        title: c.title,
-                                        author: c.author,
-                                        narrator: c.narrators.first().cloned().unwrap_or_default(),
-                                        audiobook: c.audiobook,
-                                        disc: c.disc,
-                                        discs_total: c.discs_total,
-                                        tracks: Vec::new(),
-                                        disc_id_matched: false,
-                                        from_cd_text: false,
-                                        barcode: c.barcode,
-                                    });
+                                if !candidates.iter().any(|k: &CandView| k.release_id == c.release_id && !k.discogs) {
+                                    let mut view = CandView::of(candidates.len(), c);
+                                    view.tracks.clear();
+                                    view.disc_id_matched = false;
+                                    view.from_cd_text = false;
+                                    candidates.push(view);
                                 }
                             }
                         }
@@ -1775,27 +1883,55 @@ impl AdminUi {
             }
         }
         let cd_text = candidates.iter().any(|c| c.from_cd_text);
+        // The search on Discogs by hand: a catalogue number, a barcode or words; the person chooses a release (`dpick`).
+        let mut discogs_hits = Vec::new();
+        if !dq.is_empty() && set.discogs_ready && !cd_text && ready.is_some() {
+            match crate::cdimport::discogs_search(store, cd, &set, &dq).await {
+                Ok(hits) => discogs_hits = hits,
+                Err(r) => discogs_error = Some(r.1),
+            }
+        }
+        let disc_id = current_disc.clone();
+        // The tracks the person chose (all of the disc unless the form says otherwise).
+        let selection = (q.sel && !q.reset && q.disc_id.as_deref() == Some(disc_id.as_str())).then_some(&q.only);
+        let chosen_rows: Vec<bool> = ready.as_ref().map(|d| d.track_list.iter().map(|t| selection.is_none_or(|s| s.contains(&t.number))).collect()).unwrap_or_default();
+        let selected_now = chosen_rows.iter().filter(|c| **c).count();
+        // A release chosen from the search on Discogs: its details, and its titles only if it has a disc with as many tracks as are chosen.
+        let dpick = q.fields.get("dpick").and_then(|v| v.trim().parse::<u64>().ok());
+        let mut discogs_mismatch = None;
+        let mut dchosen: Option<CandView> = None;
+        if let Some(id) = dpick.filter(|_| set.discogs_ready && !cd_text && ready.is_some()) {
+            match crate::cdimport::discogs_release(store, cd, &set, id).await {
+                Ok(Some(release)) => {
+                    let pick = release.disc_with(selected_now);
+                    if pick.is_none() {
+                        discogs_mismatch = Some(DiscogsMismatch { title: release.title.clone(), release: release.counts(), selected: selected_now });
+                    }
+                    let mut view = CandView::of(usize::MAX, release.candidate(pick));
+                    // The titles go to the chosen tracks in their order; the tracks left out keep no title.
+                    if pick.is_some() {
+                        let mut titles = view.tracks.clone().into_iter();
+                        view.tracks = chosen_rows.iter().map(|c| if *c { titles.next().unwrap_or_default() } else { String::new() }).collect();
+                    }
+                    dchosen = Some(view);
+                }
+                Ok(None) => discogs_error = Some("not_found"),
+                Err(r) => discogs_error = Some(r.1),
+            }
+        }
         // A release is taken over when it is chosen, or when MusicBrainz knows only one whose disc has exactly this Disc ID. A near one (found by
         // the table of contents) is offered but never taken over unasked: it can be another album with similar track lengths.
         let chosen = pick.and_then(|i| candidates.get(i)).or_else(|| taken_unasked(&candidates));
         // A release that came from a search has no tracks yet: they are fetched when it is chosen (the disc with as many tracks as this CD).
         let fetched: Option<CandView> = match (chosen, &ready) {
-            (Some(c), Some(d)) if c.tracks.is_empty() && !c.release_id.is_empty() && set.lookup_ready => {
+            (Some(c), Some(d)) if c.tracks.is_empty() && !c.release_id.is_empty() && !c.discogs && set.lookup_ready => {
                 match crate::cdimport::release_for(store, cd, &set, &c.release_id, d.track_list.len()).await {
-                    Ok(Some(full)) => Some(CandView {
-                        index: c.index,
-                        release_id: full.release_id,
-                        title: full.title,
-                        author: full.author,
-                        narrator: full.narrators.first().cloned().unwrap_or_default(),
-                        audiobook: full.audiobook,
-                        disc: full.disc,
-                        discs_total: full.discs_total,
-                        tracks: full.tracks.into_iter().map(|t| t.title).collect(),
-                        disc_id_matched: c.disc_id_matched,
-                        from_cd_text: false,
-                        barcode: full.barcode,
-                    }),
+                    Ok(Some(full)) => {
+                        let mut view = CandView::of(c.index, full);
+                        view.disc_id_matched = c.disc_id_matched;
+                        view.from_cd_text = false;
+                        Some(view)
+                    }
                     Ok(None) => None,
                     Err(r) => {
                         lookup_error = Some(r.1);
@@ -1805,18 +1941,31 @@ impl AdminUi {
             }
             _ => None,
         };
-        let chosen = fetched.as_ref().or(chosen);
-        let disc_id = ready.as_ref().and_then(|d| d.disc_id.clone()).unwrap_or_default();
+        let chosen = dchosen.as_ref().or(fetched.as_ref()).or(chosen);
+        // The signature also covers the releases found by the barcode, so that they appear while the panel is polled.
+        for c in candidates.iter().filter(|c| c.discogs) {
+            sig_text.push_str(&format!("|dg:{}", c.release_id));
+        }
+        let sig = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            sig_text.hash(&mut h);
+            format!("{:016x}", h.finish())
+        };
+
         // What was typed is kept while the same disc is in; choosing a release or "Cancel" starts afresh.
-        let typed = q.sel && !q.reset && pick.is_none() && q.disc_id.as_deref() == Some(disc_id.as_str());
+        let typed = q.sel && !q.reset && pick.is_none() && dpick.is_none() && q.disc_id.as_deref() == Some(disc_id.as_str());
         let field = |key: &str, from_release: String| -> String { if typed { q.fields.get(key).cloned().unwrap_or(from_release) } else { from_release } };
         let form = RipForm {
             author: field("author", chosen.map(|c| c.author.clone()).unwrap_or_default()),
             title: field("title", chosen.map(|c| c.title.clone()).unwrap_or_default()),
             disc: field("disc", chosen.and_then(|c| c.disc).unwrap_or(1).to_string()),
             discs_total: field("discs_total", chosen.map(|c| c.discs_total.to_string()).unwrap_or_default()),
-            mbid: field("mbid", chosen.map(|c| c.release_id.clone()).unwrap_or_default()),
-            barcode: field("barcode", chosen.and_then(|c| c.barcode.clone()).unwrap_or_default()),
+            mbid: field("mbid", chosen.filter(|c| !c.discogs).map(|c| c.release_id.clone()).unwrap_or_default()),
+            discogs_release: field("discogs_release", chosen.filter(|c| c.discogs).map(|c| c.release_id.clone()).unwrap_or_default()),
+            year: field("year", chosen.and_then(|c| c.year.clone()).unwrap_or_default()),
+            // The barcode of the case stays when the release has none.
+            barcode: field("barcode", chosen.and_then(|c| c.barcode.clone()).or_else(|| case_barcode.clone()).unwrap_or_default()),
             tracks: field("tracks", chosen.map(|c| c.tracks.join("\n")).unwrap_or_default()),
             narrator: field("narrator", chosen.map(|c| c.narrator.clone()).unwrap_or_default()),
             eject: if typed { q.fields.contains_key("eject") } else { set.eject_after },
@@ -1825,7 +1974,6 @@ impl AdminUi {
         };
         // The list of tracks: titles from the release (by position on the disc), lengths from the table of contents.
         let titles: Vec<String> = form.tracks.lines().map(|l| l.trim().to_owned()).collect();
-        let selection = (q.sel && !q.reset && q.disc_id.as_deref() == Some(disc_id.as_str())).then_some(&q.only);
         // An interrupted rip of this disc: which tracks it has read (they are taken over when they stay chosen and the settings fit).
         let keep_hours = u64::from(set.resume_keep_hours);
         let fingerprint = crate::cdresume::Fingerprint::of(&set);
@@ -1889,6 +2037,18 @@ impl AdminUi {
             on_disc: p.tracks_on_disc,
         });
         let show_import = present.is_none() || q.force;
+        // What the links and the search forms send along, so that one search does not lose the other, nor the barcode its releases.
+        let mut keep: Vec<(String, String)> = Vec::new();
+        if !mbq.is_empty() {
+            keep.push(("mbq".into(), mbq.clone()));
+        }
+        if !dq.is_empty() {
+            keep.push(("dq".into(), dq.clone()));
+        }
+        if let Some(code) = &case_barcode {
+            keep.push(("barcode".into(), code.clone()));
+            keep.push(("disc_id".into(), disc_id.clone()));
+        }
         let busy = running || drives.iter().any(|d| d.ripping);
         Ok(DrivePanel {
             rip,
@@ -1903,8 +2063,14 @@ impl AdminUi {
             jobs,
             candidates,
             cd_text,
-            mbq_param: if mbq.is_empty() { String::new() } else { serde_urlencoded::to_string([("mbq", mbq.as_str())]).unwrap_or_default() },
+            keep_param: serde_urlencoded::to_string(&keep).unwrap_or_default(),
+            keep,
             mbq,
+            discogs_ready: set.discogs_ready,
+            dq,
+            discogs_hits,
+            discogs_error,
+            discogs_mismatch,
             form,
             can_rip: ready.is_some() && !running,
             busy,
@@ -1914,6 +2080,8 @@ impl AdminUi {
             taken: taken.iter().map(u32::to_string).collect::<Vec<_>>().join(", "),
             pick,
             can_eject,
+            data_reading_devices: crate::datacd::reading().into_iter().map(|r| r.device).collect(),
+            data_reading: crate::datacd::reading(),
             disc_id,
             total_count: rows.len(),
             selected_count,
@@ -2060,6 +2228,8 @@ mod tests {
             disc_id_matched: matched,
             from_cd_text: false,
             barcode: None,
+            discogs: false,
+            year: None,
         };
         assert_eq!(super::taken_unasked(&[cand(0, true)]).map(|c| c.index), Some(0));
         assert!(super::taken_unasked(&[cand(0, false)]).is_none(), "a near release (Job 109: another album) waits for a person");

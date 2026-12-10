@@ -12,6 +12,7 @@ pub mod discid;
 pub mod drive;
 pub mod encode;
 pub mod id3;
+pub mod iso;
 pub mod rip;
 pub mod ring;
 pub mod uevent;

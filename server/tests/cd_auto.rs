@@ -635,3 +635,41 @@ async fn a_release_found_only_by_similar_track_lengths_starts_nothing_by_itself(
     assert_eq!(skipped(&e).await.first().map(|(r, _)| r.as_str()), Some("no_match"));
     assert_eq!(std::fs::read_dir(e.library.path()).unwrap().count(), 0);
 }
+
+#[tokio::test]
+async fn a_cd_known_only_by_its_cd_text_is_imported_by_itself_with_that_text() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let mut e = env().await;
+    let _ = pair_admin(&mut e).await;
+    auto_on(&e).await;
+    give_mp3(&e);
+    let text = cdrip::cdtext::CdText {
+        album_title: Some("Lost in Fuseta 2".into()),
+        album_performer: Some("Ribeiro".into()),
+        tracks: (1..=3).map(|n| cdrip::cdtext::CdTextTrack { number: n, title: Some(format!("3-0{n}")), performer: Some("Ribeiro".into()) }).collect(),
+    };
+    e.drive.edit("/dev/fake0", |u| {
+        let mut d = david_server::cdrive::fake::disc_sectors(3, 150);
+        d.cd_text = Some(text);
+        u.disc = Some(d);
+        u.tray_open = false;
+        u.changed = true;
+    });
+    e.cd.refresh_drives("", true).await;
+    auto(&e, lib(&e)).await;
+    assert!(skipped(&e).await.is_empty(), "{:?}", skipped(&e).await);
+    let mut job = None;
+    for _ in 0..300 {
+        job = e.store.cd_log(10).await.unwrap().into_iter().find(|j| j.device == "auto");
+        if job.as_ref().is_some_and(|j| !j.active) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let job = job.expect("the import started by itself");
+    assert_eq!((job.phase.as_str(), job.author.as_str(), job.album.as_str()), ("done", "Ribeiro", "Lost in Fuseta 2"), "{job:?}");
+    // The titles 3-01, 3-02, 3-03 say that it is the third CD.
+    assert_eq!(job.disc, 3, "{job:?}");
+}

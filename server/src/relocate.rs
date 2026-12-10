@@ -5,6 +5,8 @@
 //! verschieben"). An album counts as an audiobook when the genre tag of its first file says so. It
 //! goes to `<audiobook folder>/<author>/<title>`, named by its tags, and the book keeps its id, so
 //! the listening progress stays. `plan` only looks; nothing moves before `execute`.
+//! The other way, `plan_to_music`: an album that the import took for an audiobook but is music (project owner,
+//! 2026-12-08: "Der Messias ist kein Hörbuch") goes to `<music folder>/<artist>/<title>`, also with its id.
 
 use std::path::{Path, PathBuf};
 
@@ -40,8 +42,14 @@ pub struct Plan {
     pub keep: i64,
     /// Why it cannot be moved; the album stays where it is.
     pub problem: Option<String>,
-    /// The kind the book has afterwards when CDs are put together by hand (`merge_albums`); `None`: an audiobook, as `move_to_audiobooks` makes it.
+    /// The kind the book has afterwards: `music` for `move_to_music`, the kind of the CDs put together by hand (`merge_albums`);
+    /// `None`: an audiobook, as `move_to_audiobooks` makes it.
     pub kind: Option<String>,
+    /// The folder below `from` that the files lie in, if they lie in one (an album of one CD in `CD 6/`): only that folder moves,
+    /// and the files lose it in the library.
+    pub inner: Option<String>,
+    /// The album stays where and as it is (`merge_albums` with a first album that has CDs already: the others go into it).
+    pub stays: bool,
 }
 
 /// A name that is safe as one folder name.
@@ -174,6 +182,8 @@ pub async fn plan(store: &Store, library: Option<&Path>, ids: Option<&[i64]>) ->
                 keep: if together { keep } else { c.id },
                 problem: None,
                 kind: None,
+                inner: None,
+                stays: false,
             };
             match (c.author.as_deref().and_then(folder_name), folder_name(&base)) {
                 (Some(a), Some(t)) => {
@@ -243,44 +253,112 @@ pub async fn plan_merge(store: &Store, library: Option<&Path>, ids: &[i64], disc
     for id in ids {
         picked.push(rows.iter().find(|r| r.id == *id).ok_or_else(|| format!("no album with the id {id}"))?);
     }
+    // The work gets the kind of the first album: a CD read as music that goes into an audiobook becomes a part of it.
     let kind = picked[0].kind.clone();
-    if picked.iter().any(|r| r.kind != kind) {
+    let shapes: Vec<Shape> = {
+        let mut v = Vec::new();
+        for id in ids {
+            v.push(shape(store, *id).await);
+        }
+        v
+    };
+    // A first album with CDs of its own stays as it is, and the others go into it as further CDs.
+    let into_work = matches!(shapes[0], Shape::Discs | Shape::DiscFolders(_));
+    if !into_work && picked.iter().any(|r| r.kind != kind) {
         return Err("the albums are of different kinds (audiobook and music)".into());
     }
     let state = store.import_state().await.map_err(|e| e.to_string())?;
-    let roots: Vec<PathBuf> = (if kind == "music" { &state.music_roots } else { &state.roots }).iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect();
+    let roots: Vec<PathBuf> = (if into_work {
+        state.roots.iter().chain(state.music_roots.iter()).collect::<Vec<_>>()
+    } else if kind == "music" {
+        state.music_roots.iter().collect()
+    } else {
+        state.roots.iter().collect()
+    })
+    .into_iter()
+    .filter_map(|r| std::fs::canonicalize(r).ok())
+    .collect();
     let author = author.map(str::trim).filter(|a| !a.is_empty()).map(str::to_owned).unwrap_or_else(|| picked[0].author.clone());
     let title = title.map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).unwrap_or_else(|| without_number(&picked[0].title));
     let title_dir = folder_name(&title).ok_or("the title gives no usable folder name")?;
     let first_folder = store.book_folder(ids[0]).await.map_err(|e| e.to_string())?.ok_or("no such album")?;
     let parent_rel = first_folder.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
-    let new_folder = if parent_rel.is_empty() { title_dir.clone() } else { format!("{parent_rel}/{title_dir}") };
+    let new_folder = if into_work {
+        first_folder.clone()
+    } else if parent_rel.is_empty() {
+        title_dir.clone()
+    } else {
+        format!("{parent_rel}/{title_dir}")
+    };
+    // The CDs the work has already: a CD that goes into it needs another number.
+    let taken: std::collections::BTreeSet<i64> = if into_work {
+        store.tracks_of(ids[0]).await.map_err(|e| e.to_string())?.iter().map(|t| t.disc).collect()
+    } else {
+        Default::default()
+    };
     let mut plans: Vec<Plan> = Vec::new();
     let mut base: Option<PathBuf> = None;
     for (i, id) in ids.iter().enumerate() {
-        let Some((dir, _, flat)) = book_dir(store, library, *id).await else {
+        let Some((dir, _, _)) = book_dir(store, library, *id).await else {
             return Err(format!("the files of album {id} cannot be found on the disk"));
         };
-        let base_dir = base.get_or_insert_with(|| dir.parent().map(|p| p.join(&title_dir)).unwrap_or_else(|| PathBuf::from(&title_dir))).clone();
+        let base_dir = base
+            .get_or_insert_with(|| if into_work { dir.clone() } else { dir.parent().map(|p| p.join(&title_dir)).unwrap_or_else(|| PathBuf::from(&title_dir)) })
+            .clone();
         let disc = discs.map_or(i as i64 + 1, |d| d[i]);
+        let stays = into_work && i == 0;
+        // An album of several CDs in folders of their own (`CD 5/`, `CD 6/`) goes into the work folder by folder, each with the number of its tracks.
+        if into_work && i > 0 && let Shape::DiscFolders(folders) = &shapes[i] {
+            for (sub, disc) in folders {
+                let to = base_dir.join(format!("CD {disc}"));
+                let from = dir.join(sub);
+                let problem = if taken.contains(disc) { Some(format!("the work has a CD {disc} already")) } else { blocked(&from, &to, &roots, &plans) };
+                plans.push(Plan {
+                    id: *id,
+                    genre: String::new(),
+                    author: author.clone(),
+                    title: title.clone(),
+                    from,
+                    to,
+                    new_folder: new_folder.clone(),
+                    disc: Some(*disc),
+                    keep: ids[0],
+                    problem,
+                    kind: Some(kind.clone()),
+                    inner: Some(sub.clone()),
+                    stays: false,
+                });
+            }
+            continue;
+        }
+        let (from, inner) = match &shapes[i] {
+            Shape::OneFolder(sub) => (dir.join(sub), Some(sub.clone())),
+            _ => (dir.clone(), None),
+        };
         let mut plan = Plan {
             id: *id,
             genre: String::new(),
             author: author.clone(),
             title: title.clone(),
-            from: dir.clone(),
-            to: base_dir.join(format!("CD {disc}")),
+            from: from.clone(),
+            to: if stays { dir.clone() } else { base_dir.join(format!("CD {disc}")) },
             new_folder: new_folder.clone(),
             disc: Some(disc),
             keep: ids[0],
             problem: None,
             kind: Some(kind.clone()),
+            inner,
+            stays,
         };
-        if !flat {
-            plan.problem = Some("the album has folders or discs of its own, so it cannot be put together with other CDs".into());
+        plan.problem = if stays {
+            None
+        } else if matches!(shapes[i], Shape::Discs | Shape::DiscFolders(_)) {
+            Some("the album has CDs of its own; only the first album may have them (the others go into it)".into())
+        } else if taken.contains(&disc) {
+            Some(format!("the work has a CD {disc} already"))
         } else {
-            plan.problem = blocked(&dir, &plan.to, &roots, &plans);
-        }
+            blocked(&from, &plan.to, &roots, &plans)
+        };
         plans.push(plan);
     }
     // One blocked CD blocks the whole work: it is put together complete or not at all.
@@ -292,11 +370,52 @@ pub async fn plan_merge(store: &Store, library: Option<&Path>, ids: &[i64], disc
     Ok(plans)
 }
 
+/// How the files of an album lie: straight in its folder, all in one folder below it (`CD 6/`, one CD), or on several CDs or folders.
+#[derive(Debug, PartialEq, Eq)]
+enum Shape {
+    Flat,
+    OneFolder(String),
+    /// Several CDs, each in a folder of its own straight below the album: (folder, disc).
+    DiscFolders(Vec<(String, i64)>),
+    Discs,
+}
+
+async fn shape(store: &Store, id: i64) -> Shape {
+    let Ok(tracks) = store.tracks_of(id).await else { return Shape::Discs };
+    let Some(first) = tracks.first() else { return Shape::Discs };
+    let folder_of = |file: &str| file.rsplit_once('/').map(|(dir, _)| dir.to_owned()).filter(|dir| !dir.contains('/'));
+    if tracks.iter().all(|t| !t.file.contains('/')) {
+        return if tracks.iter().all(|t| t.disc == first.disc) { Shape::Flat } else { Shape::Discs };
+    }
+    // Every file one folder deep, and every folder holds one CD that no other folder holds.
+    let mut folders: Vec<(String, i64)> = Vec::new();
+    for t in &tracks {
+        let Some(sub) = folder_of(&t.file) else { return Shape::Discs };
+        match folders.iter().find(|(f, _)| *f == sub) {
+            Some((_, d)) if *d != t.disc => return Shape::Discs,
+            Some(_) => {}
+            None if folders.iter().any(|(_, d)| *d == t.disc) => return Shape::Discs,
+            None => folders.push((sub, t.disc)),
+        }
+    }
+    folders.sort_by_key(|(_, d)| *d);
+    if folders.len() == 1 {
+        Shape::OneFolder(folders.remove(0).0)
+    } else {
+        Shape::DiscFolders(folders)
+    }
+}
+
 /// Why `from` cannot go to `to`, if it cannot.
-fn blocked(from: &Path, to: &Path, music_roots: &[PathBuf], earlier: &[Plan]) -> Option<String> {
+fn blocked(from: &Path, to: &Path, source_roots: &[PathBuf], earlier: &[Plan]) -> Option<String> {
+    blocked_from(from, to, source_roots, "a music folder", earlier)
+}
+
+/// Why `from` cannot go to `to`, if it cannot; `source` names the folders it has to lie in (`a music folder`).
+fn blocked_from(from: &Path, to: &Path, source_roots: &[PathBuf], source: &str, earlier: &[Plan]) -> Option<String> {
     let real = std::fs::canonicalize(from).ok()?;
-    if !music_roots.iter().any(|r| real.starts_with(r)) {
-        return Some("the album does not lie in a music folder".into());
+    if !source_roots.iter().any(|r| real.starts_with(r)) {
+        return Some(format!("the album does not lie in {source}"));
     }
     if to.exists() {
         return Some(format!("{} exists already", to.display()));
@@ -318,8 +437,69 @@ fn blocked(from: &Path, to: &Path, music_roots: &[PathBuf], earlier: &[Plan]) ->
     match existing {
         Some(p) if crate::access::may(p, crate::access::WRITE | crate::access::ENTER) => None,
         Some(p) => Some(format!("the server may not write in {} (see the warning about rights)", p.display())),
-        None => Some("the audiobook folder cannot be reached".into()),
+        None => Some("the target folder cannot be reached".into()),
     }
+}
+
+/// Looks at the audiobooks of `ids` that are music and says where they would go: `<first music folder>/<artist>/<title>`, named by
+/// their tags (AlbumArtist, else TrackArtist; AlbumTitle). The whole folder moves, with discs or folders of its own; nothing is put
+/// together. Only albums named by id: which album is music is the family's decision, no genre word decides it. Nothing moves before `execute`.
+pub async fn plan_to_music(store: &Store, library: Option<&Path>, ids: &[i64]) -> Result<Vec<Plan>, String> {
+    if ids.is_empty() {
+        return Err("ids is required: the albums that are music".into());
+    }
+    let state = store.import_state().await.map_err(|e| e.to_string())?;
+    let root = PathBuf::from(state.music_roots.first().ok_or("no music folder is set in the import settings")?);
+    let book_roots: Vec<PathBuf> = state.roots.iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect();
+    let placeholders = store.placeholder_tags().await.map_err(|e| e.to_string())?;
+    let rows = store.admin_book_rows().await.map_err(|e| e.to_string())?;
+    let mut plans: Vec<Plan> = Vec::new();
+    for id in ids {
+        let row = rows.iter().find(|r| r.id == *id).ok_or_else(|| format!("no album with the id {id}"))?;
+        let mut plan = Plan {
+            id: *id,
+            genre: String::new(),
+            author: row.author.clone(),
+            title: row.title.clone(),
+            from: PathBuf::new(),
+            to: PathBuf::new(),
+            new_folder: String::new(),
+            disc: None,
+            keep: *id,
+            problem: None,
+            kind: Some("music".into()),
+            inner: None,
+            stays: false,
+        };
+        if row.kind != "audiobook" {
+            plan.problem = Some(format!("the album is {} already, not an audiobook", row.kind));
+            plans.push(plan);
+            continue;
+        }
+        let Some((dir, first_file, _)) = book_dir(store, library, *id).await else {
+            plan.problem = Some("the files of the album cannot be found on the disk".into());
+            plans.push(plan);
+            continue;
+        };
+        let fields = tokio::task::spawn_blocking(move || crate::tags::read_fields(&first_file).unwrap_or_default()).await.map_err(|e| e.to_string())?;
+        let value = |name: &str| fields.iter().find(|(n, _)| n == name).and_then(|(_, v)| v.first()).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        plan.genre = value("Genre").unwrap_or_default();
+        let author = placeholders.real(value("AlbumArtist")).or_else(|| placeholders.real(value("TrackArtist")));
+        plan.title = value("AlbumTitle").unwrap_or_else(|| row.title.clone());
+        plan.from = dir.clone();
+        match (author.as_deref().and_then(folder_name), folder_name(&plan.title)) {
+            (Some(a), Some(t)) => {
+                plan.author = author.clone().unwrap_or_default();
+                plan.new_folder = format!("{a}/{t}");
+                plan.to = root.join(&a).join(&t);
+                plan.problem = blocked_from(&dir, &plan.to, &book_roots, "an audiobook folder", &plans);
+            }
+            (None, _) => plan.problem = Some("the tags name no artist (AlbumArtist or TrackArtist); set it first".into()),
+            _ => plan.problem = Some("the tags give no usable title".into()),
+        }
+        plans.push(plan);
+    }
+    Ok(plans)
 }
 
 /// Moves one book: a single album, or all the CDs of a work (`members` share `keep`). The folders
@@ -333,7 +513,7 @@ pub async fn execute(store: &Store, members: &[&Plan]) -> Result<(), String> {
     // A CD whose folder becomes the folder of the work (`X` -> `X/CD 1`) moves first, before the other CDs go into `X`.
     let mut order: Vec<&Plan> = members.to_vec();
     order.sort_by_key(|p| !p.to.starts_with(&p.from));
-    for plan in order {
+    for plan in order.into_iter().filter(|p| !p.stays) {
         let (from, to) = (plan.from.clone(), plan.to.clone());
         let result = tokio::task::spawn_blocking(move || move_dir(&from, &to)).await.map_err(|e| e.to_string())?;
         if let Err(e) = result {
@@ -344,9 +524,11 @@ pub async fn execute(store: &Store, members: &[&Plan]) -> Result<(), String> {
     }
     let first = members[0];
     let outcome = if first.disc.is_none() {
-        store.relocate_book(first.id, &first.new_folder, &first.author, &first.title).await
+        store.relocate_book(first.id, &first.new_folder, &first.author, &first.title, first.kind.as_deref().unwrap_or("audiobook")).await
     } else {
-        let discs: Vec<(i64, i64)> = members.iter().map(|p| (p.id, p.disc.unwrap_or(1))).collect();
+        // The album that stays keeps its CDs as they are; the others become CDs of it.
+        let discs: Vec<crate::scan::MergedDisc> =
+            members.iter().filter(|p| !p.stays).map(|p| crate::scan::MergedDisc { id: p.id, disc: p.disc.unwrap_or(1), inner: p.inner.clone() }).collect();
         store.merge_books(first.keep, &discs, &first.new_folder, &first.author, &first.title, first.kind.as_deref().unwrap_or("audiobook")).await
     };
     if let Err(e) = outcome {
@@ -374,6 +556,9 @@ pub struct Rename {
     pub new_folder: String,
     /// Why it cannot be done; nothing changes then.
     pub problem: Option<String>,
+    /// The kind the album gets when the move puts it into an import folder of the other kind (music into the
+    /// audiobook folder, or back); `None` keeps it.
+    pub kind: Option<String>,
 }
 
 /// Looks at what renaming an album (a new `author` and/or `title`) would do. Nothing changes before `execute_rename`.
@@ -382,7 +567,7 @@ pub async fn plan_rename(store: &Store, library: Option<&Path>, id: i64, author:
     let (dir, _, _) = book_dir(store, library, id).await.ok_or("the files of the album cannot be found on the disk")?;
     let old_folder = store.book_folder(id).await.map_err(|e| e.to_string())?.ok_or("no such album")?;
     let mut names: Vec<String> = old_folder.split('/').map(str::to_owned).collect();
-    let mut plan = Rename { id, author: row.author.clone(), title: row.title.clone(), from: dir.clone(), to: dir.clone(), new_folder: old_folder.clone(), problem: None };
+    let mut plan = Rename { id, author: row.author.clone(), title: row.title.clone(), from: dir.clone(), to: dir.clone(), new_folder: old_folder.clone(), problem: None, kind: None };
     // The author and the title of the book are not touched; only the folder names follow what was asked.
     let clean = |what: &str, raw: &str| folder_name(raw).ok_or_else(|| format!("{what} gives no usable folder name"));
     if let Some(t) = title.map(str::trim).filter(|t| !t.is_empty()) {
@@ -470,21 +655,34 @@ pub async fn plan_move_branch(store: &Store, library: Option<&Path>, from: &str,
         return Err("to lies inside from".into());
     }
     let rows = store.admin_book_rows().await.map_err(|e| e.to_string())?;
+    let state = store.import_state().await.map_err(|e| e.to_string())?;
     let mut plans: Vec<Rename> = Vec::new();
     let mut claimed: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     for row in rows.iter().filter(|r| r.folder == from || r.folder.starts_with(&format!("{from}/"))) {
         let rest = row.folder[from.len()..].trim_start_matches('/');
         let new_folder = [to.as_str(), rest].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("/");
         let Some((dir, _, _)) = book_dir(store, library, row.id).await else {
-            plans.push(Rename { id: row.id, author: row.author.clone(), title: row.title.clone(), from: PathBuf::new(), to: PathBuf::new(), new_folder, problem: Some("the files of the album cannot be found on the disk".into()) });
+            plans.push(Rename { id: row.id, author: row.author.clone(), title: row.title.clone(), from: PathBuf::new(), to: PathBuf::new(), new_folder, problem: Some("the files of the album cannot be found on the disk".into()), kind: None });
             continue;
         };
         let depth = row.folder.split('/').count();
         let Some(root) = dir.ancestors().nth(depth).map(Path::to_path_buf) else {
-            plans.push(Rename { id: row.id, author: row.author.clone(), title: row.title.clone(), from: dir, to: PathBuf::new(), new_folder, problem: Some("the import folder of the album cannot be found".into()) });
+            plans.push(Rename { id: row.id, author: row.author.clone(), title: row.title.clone(), from: dir, to: PathBuf::new(), new_folder, problem: Some("the import folder of the album cannot be found".into()), kind: None });
             continue;
         };
-        let mut plan = Rename { id: row.id, author: row.author.clone(), title: row.title.clone(), from: dir.clone(), to: new_folder.split('/').fold(root, |p, n| p.join(n)), new_folder, problem: None };
+        let to = new_folder.split('/').fold(root.clone(), |p, n| p.join(n));
+        // An import folder can lie inside another (Audiobooks inside the music folder): the place that the album
+        // reaches belongs to the innermost one, which also says its kind. Its folder is then kept below that one.
+        let canon_root = std::fs::canonicalize(&root).unwrap_or(root.clone());
+        let canon_to = new_folder.split('/').fold(canon_root.clone(), |p, n| p.join(n));
+        let (new_folder, kind) = match innermost_root(&state, &canon_to) {
+            Some((inner, inner_kind)) if inner != canon_root => {
+                let rel = canon_to.strip_prefix(&inner).map(|r| r.to_string_lossy().into_owned()).unwrap_or(new_folder);
+                (rel, (inner_kind != row.kind).then(|| inner_kind.to_owned()))
+            }
+            _ => (new_folder, None),
+        };
+        let mut plan = Rename { id: row.id, author: row.author.clone(), title: row.title.clone(), from: dir.clone(), to, new_folder, problem: None, kind };
         check_place(store, &mut plan, &row.folder).await?;
         // Two albums of the branch must not end in one place.
         if plan.problem.is_none() && !claimed.insert(plan.to.clone()) {
@@ -494,6 +692,17 @@ pub async fn plan_move_branch(store: &Store, library: Option<&Path>, from: &str,
     }
     plans.sort_by(|a, b| a.from.cmp(&b.from));
     Ok(plans)
+}
+
+/// The innermost import folder that holds `path` (canonical) and its kind, audiobook or music.
+fn innermost_root(state: &crate::importer::ImportState, path: &Path) -> Option<(PathBuf, &'static str)> {
+    let books = state.roots.iter().map(|r| (r, "audiobook"));
+    let music = state.music_roots.iter().map(|r| (r, "music"));
+    books
+        .chain(music)
+        .filter_map(|(r, k)| std::fs::canonicalize(r).ok().map(|c| (c, k)))
+        .filter(|(c, _)| path.starts_with(c))
+        .max_by_key(|(c, _)| c.components().count())
 }
 
 /// Why the server may not move a folder from `from` to `to` (rights), if it may not.
@@ -527,7 +736,11 @@ pub async fn execute_rename(store: &Store, plan: &Rename) -> Result<(), String> 
         let (from, to) = (plan.from.clone(), plan.to.clone());
         tokio::task::spawn_blocking(move || move_dir(&from, &to)).await.map_err(|e| e.to_string())??;
     }
-    if let Err(e) = store.rename_book(plan.id, &plan.new_folder, &plan.author, &plan.title).await {
+    let saved = match &plan.kind {
+        Some(kind) => store.relocate_book(plan.id, &plan.new_folder, &plan.author, &plan.title, kind).await,
+        None => store.rename_book(plan.id, &plan.new_folder, &plan.author, &plan.title).await,
+    };
+    if let Err(e) = saved {
         if moves {
             let (from, to) = (plan.to.clone(), plan.from.clone());
             let _ = tokio::task::spawn_blocking(move || move_dir(&from, &to)).await;

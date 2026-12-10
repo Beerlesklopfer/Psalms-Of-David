@@ -2845,7 +2845,7 @@ async fn the_administration_and_mcp_answer_together_on_one_router() {
     let token = a.store.create_mcp_token("llm", true, admin).await.unwrap();
     a.store.import_books(vec![book("Follett", "Winter", &[1])]).await.unwrap();
     // The way `--mcp` puts it together: the interface of the administration plus /mcp.
-    let router = a.router.clone().merge(david_server::mcp::router(david_server::mcp::McpState { store: a.store.clone(), library: None, cd: a.cd.clone() }));
+    let router = a.router.clone().merge(david_server::mcp::router(david_server::mcp::McpState { store: a.store.clone(), library: None, cd: a.cd.clone(), uploads: None }));
 
     let mut jobs = tokio::task::JoinSet::new();
     for n in 0..60 {
@@ -5249,4 +5249,92 @@ async fn the_page_of_the_e_books_releases_one_with_its_age_or_all_at_once() {
     assert!(a.store.all_ebooks().await.unwrap().iter().all(|e| e.released));
     let page = send(&a, get("/admin/ebooks", &plain)).await.body;
     assert!(page.contains("from 12") && page.contains("Take back") && !page.contains("Release all"), "{page}");
+}
+
+#[tokio::test]
+async fn an_mp3_cd_in_the_drive_is_read_into_the_upload_queue_and_filed_by_its_tags() {
+    let xorriso = std::process::Command::new("xorriso").arg("-version").output().is_ok_and(|o| o.status.success());
+    if !xorriso || !common::audio::ffmpeg_available() {
+        eprintln!("skipped: xorriso or ffmpeg is missing");
+        return;
+    }
+    let a = app().await;
+    let (cookie, csrf) = sign_in(&a).await;
+    let o = Opts { cookie: Some(&cookie), htmx: true, csrf_header: Some(&csrf), ..Default::default() };
+    let o_de = Opts { lang: Some("de"), ..Opts { cookie: Some(&cookie), htmx: true, csrf_header: Some(&csrf), ..Default::default() } };
+    let library = tempfile::TempDir::new().unwrap();
+    let root = std::fs::canonicalize(library.path()).unwrap().to_string_lossy().into_owned();
+    send(&a, post("/admin/rpc/import.save_criteria", &form(&[("roots", &root), ("rule", "manual")]), &o)).await;
+    send(&a, post("/admin/rpc/import.unlock", "", &o)).await;
+
+    // An MP3 CD: two files with their tags in a folder, a picture, and a file that is not audio. The image file stands in for the drive.
+    let work = tempfile::TempDir::new().unwrap();
+    let src = work.path().join("src/Das Eulennest");
+    common::audio::make_mp3(&src.join("01 Das Eulennest.mp3"), &[("artist", "Eduard Wall"), ("album", "Das Eulennest"), ("track", "1")]);
+    common::audio::make_mp3(&src.join("02 Das Eulennest.mp3"), &[("artist", "Eduard Wall"), ("album", "Das Eulennest"), ("track", "2")]);
+    std::fs::write(src.join("autorun.inf"), b"[autorun]").unwrap();
+    // The sheet music in a folder of its own, beside the folder of the audio files: it goes to the album.
+    std::fs::create_dir_all(work.path().join("src/PDF")).unwrap();
+    std::fs::write(work.path().join("src/PDF/Klavier.pdf"), b"%PDF-1.4 piano").unwrap();
+    let iso = work.path().join("disc.iso");
+    let made = std::process::Command::new("xorriso").args(["-as", "mkisofs", "-quiet", "-R", "-J", "-V", "EULENNEST"]).arg("-o").arg(&iso).arg(work.path().join("src")).status().unwrap();
+    assert!(made.success());
+    let device = iso.display().to_string();
+    let data_disc = || david_server::cdrive::fake::Disc { toc: cdrip::discid::TocInfo { tracks: vec![cdrip::discid::TocTrack { number: 1, start_lba: 0, is_audio: false }], leadout_lba: 9000 }, cd_text: None };
+    a.drive.units.lock().unwrap().push((device.clone(), david_server::cdrive::fake::Unit { disc: Some(data_disc()), changed: true, ..Default::default() }));
+    a.cd.refresh_drives("", true).await;
+
+    // The upload area of the import page can also be used without dragging: buttons for files and for a folder.
+    let import = send(&a, get("/admin/import", &Opts { cookie: Some(&cookie), ..Default::default() })).await.body;
+    assert!(import.contains("Choose files") && import.contains("Choose a folder") && import.contains("webkitdirectory") && import.matches("data-drop-pick").count() == 2, "{import}");
+
+    // The panel offers the reading for the data CD.
+    let panel = send(&a, get("/admin/rpc/cd.drive", &o)).await.body;
+    assert!(panel.contains("A disc that is not an audio CD") && panel.contains("action=\"/admin/rpc/cd.read_files\"") && panel.contains("Read the audio files of the CD"), "{panel}");
+    let de = send(&a, get("/admin/rpc/cd.drive", &o_de)).await.body;
+    assert!(de.contains("Audiodateien der CD einlesen"), "{de}");
+
+    let r = send(&a, post("/admin/rpc/cd.read_files", &form(&[("device", &device), ("kind", "audiobook")]), &o)).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains("The CD is being read"), "{}", r.body);
+    let jobs = wait_for_uploads(&a).await;
+    assert_eq!(jobs[0].state, "done", "{}", jobs[0].message);
+    assert!(jobs[0].name.contains("EULENNEST") && jobs[0].name.contains("3 files"), "{}", jobs[0].name);
+    let dest = library.path().join("Eduard Wall/Das Eulennest");
+    assert!(dest.join("01 Das Eulennest.mp3").is_file() && dest.join("02 Das Eulennest.mp3").is_file() && !dest.join("autorun.inf").exists(), "{:?}", std::fs::read_dir(library.path()).unwrap().collect::<Vec<_>>());
+    assert!(dest.join("Klavier.pdf").is_file(), "the document went with the album");
+    let book = a.store.visible_books(1).await.unwrap().into_iter().find(|b| b.title == "Das Eulennest").expect("the album").id;
+    let docs = a.store.all_book_documents(book).await.unwrap();
+    assert_eq!(docs.iter().map(|d| (d.title.as_str(), d.format.as_str())).collect::<Vec<_>>(), [("Klavier", "pdf")]);
+    let tracks = send(&a, get(&format!("/admin/rpc/book.tracks?id={book}"), &o)).await.body;
+    assert!(tracks.contains("Documents") && tracks.contains("Klavier"), "{tracks}");
+    assert!(!david_server::datacd::is_reading(&device), "the drive is free again");
+
+    // An audio CD, or no disc, is not read as files.
+    a.drive.edit(&device, |u| {
+        u.disc = Some(david_server::cdrive::fake::disc(2));
+        u.changed = true;
+    });
+    a.cd.refresh_drives("", true).await;
+    let r = send(&a, post("/admin/rpc/cd.read_files", &form(&[("device", &device)]), &o)).await;
+    assert!(r.body.contains("There is no data CD in the drive"), "{}", r.body);
+}
+
+#[tokio::test]
+async fn the_pairing_dialog_chooses_the_person_who_is_signed_in() {
+    let a = app().await;
+    // Anna comes before Boss in the list; signed in as Boss, Boss is chosen, not the first of the list.
+    let anna = a.store.create_profile("Anna", true).await.unwrap();
+    a.store.set_pin(anna, PIN).await.unwrap();
+    let (cookie, _) = sign_in(&a).await;
+    let page = send(&a, get("/admin/pairing", &Opts { cookie: Some(&cookie), ..Default::default() })).await.body;
+    let boss = a.store.list_profiles().await.unwrap().into_iter().find(|p| p.name == "Boss").unwrap().id;
+    assert!(page.contains(&format!("<option value=\"{boss}\" selected>Boss")), "{page}");
+    assert!(page.contains(&format!("<option value=\"{anna}\">Anna")), "{page}");
+
+    // Signed in as Anna, Anna is chosen.
+    let r = login(&a, &format!("name=Anna&pin={PIN}")).await;
+    let pair = r.header("set-cookie").expect("a session cookie").split(';').next().unwrap().to_owned();
+    let page = send(&a, get("/admin/pairing", &Opts { cookie: Some(&pair), ..Default::default() })).await.body;
+    assert!(page.contains(&format!("<option value=\"{anna}\" selected>Anna")) && !page.contains(&format!("<option value=\"{boss}\" selected>")), "{page}");
 }

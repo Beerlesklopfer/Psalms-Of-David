@@ -54,14 +54,17 @@ terminal, or read as one line from standard input.
 sets the name (default: Papa).
 .TP
 .B users list
-Show every user with role, number of devices, whether a PIN or password is set, and the full name.
+Show every user with role, number of devices, whether a PIN or password is set, the e-mail address
+(for a forgotten password, see the settings tab Mail) and the full name.
 .TP
 .B users password
 Set a new PIN or password for a user who forgot it;
 .BI \-\-name " NAME"
-is required. The PIN or password is asked like for
+is required. The PIN or password is
+.BI \-\-password " VALUE"
+or, without it, asked like for
 .BR init .
-The user is signed out everywhere and any lock is lifted.
+The user is signed out in every browser and any lock is lifted; paired devices stay connected.
 .TP
 .B reindex
 Read the import folders again, like the switch \(lqSync now\(rq of the administration pages: new and
@@ -151,7 +154,12 @@ and the pairing code carries the name.
 The administrator for
 .BR init ,
 or the user for
-.BR reset\-pin .
+.BR "users password" .
+.TP
+.BI \-\-password " VALUE"
+The new PIN or password for
+.BR "users password" ,
+instead of asking for it. It is then visible in the shell history and in the process list.
 .TP
 .BI \-\-to " DIR"
 The target folder of

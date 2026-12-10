@@ -383,6 +383,10 @@ impl Store {
                 }
             }
         }
+        // The documents of the albums (an EPUB or PDF beside the audio files): linked to their album.
+        if let Err(e) = self.scan_album_documents().await {
+            total.problems.push(format!("documents of the albums: {e}"));
+        }
         // The e-books: their own folders, without the folders left out and the folders of the other kinds inside them.
         let ebook_roots: Vec<PathBuf> = state.ebook_roots.iter().map(PathBuf::from).filter(|p| p.is_dir()).map(|p| p.canonicalize().unwrap_or(p)).collect();
         if !ebook_roots.is_empty() {

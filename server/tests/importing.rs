@@ -404,3 +404,70 @@ async fn the_scan_reads_the_barcode_tag_of_an_album_and_ignores_an_invalid_one()
     assert_eq!(store.book_barcode(good_id).await.unwrap().as_deref(), Some("4006381333931"));
     assert_eq!(store.book_barcode(bad_id).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn a_cd_moved_into_the_folder_of_its_work_goes_into_that_album_with_its_progress() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let (_d, store) = open().await;
+    let books = tempfile::TempDir::new().unwrap();
+    make_mp3(&books.path().join("A/Work/CD 1/w_CD01_TR01.mp3"), &[("album", "Work"), ("disc", "1")]);
+    make_mp3(&books.path().join("A/Alone/w_CD02_TR01.mp3"), &[("album", "Work"), ("disc", "2")]);
+    store.scan_kind(books.path(), "audiobook").await.unwrap();
+    let work = ids(&store, "A/Work").await;
+    let alone = ids(&store, "A/Alone").await;
+
+    // Somebody listened to the CD while it was an album of its own.
+    let kim = store.create_profile("Kim", false).await.unwrap();
+    let track = store.tracks_of(alone).await.unwrap()[0].id;
+    store.save_progress(david_server::ProgressUpdate { profile_id: kim, book_id: alone, track_id: track, position_ms: 4242, finished: false, updated_at: 1 }).await.unwrap();
+    store.flush().await.unwrap();
+
+    // The CD goes into the folder of its work (what move_albums does): the album keeps its id and now lies at A/Work/CD 2.
+    std::fs::create_dir_all(books.path().join("A/Work/CD 2")).unwrap();
+    std::fs::rename(books.path().join("A/Alone/w_CD02_TR01.mp3"), books.path().join("A/Work/CD 2/w_CD02_TR01.mp3")).unwrap();
+    store.rename_book(alone, "A/Work/CD 2", "A", "Work").await.unwrap();
+
+    let report = store.scan_kind(books.path(), "audiobook").await.unwrap();
+    assert_eq!(report.books_folded, 1);
+    assert!(store.find_book("A/Work/CD 2").await.unwrap().is_none(), "the same files are not two albums");
+    let tracks = store.tracks_of(work).await.unwrap();
+    assert_eq!(tracks.len(), 2);
+    let cd2 = tracks.iter().find(|t| t.file == "CD 2/w_CD02_TR01.mp3").expect("the CD is in the album of its work").id;
+    let p = store.progress_of(kim, work).await.unwrap().expect("the progress moved along");
+    assert_eq!((p.track_id, p.position_ms), (cd2, 4242));
+}
+
+#[tokio::test]
+async fn the_folder_cd_n_says_the_disc_even_when_the_file_names_say_another() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let (d, store) = open().await;
+    let books = tempfile::TempDir::new().unwrap();
+    make_mp3(&books.path().join("A/Work/CD 1/w_CD01_TR01.mp3"), &[("album", "Work")]);
+    make_mp3(&books.path().join("A/Work/CD 1/w_CD01_TR02.mp3"), &[("album", "Work")]);
+    // Read as CD 1 by mistake, then put where it belongs.
+    make_mp3(&books.path().join("A/Work/CD 4/w_CD01_TR01.mp3"), &[("album", "Work")]);
+    store.scan_kind(books.path(), "audiobook").await.unwrap();
+    let work = ids(&store, "A/Work").await;
+    let mut tracks: Vec<(String, i64, i64)> = store.tracks_of(work).await.unwrap().into_iter().map(|t| (t.file, t.disc, t.number)).collect();
+    tracks.sort();
+    let right = vec![("CD 1/w_CD01_TR01.mp3".to_owned(), 1, 1), ("CD 1/w_CD01_TR02.mp3".to_owned(), 1, 2), ("CD 4/w_CD01_TR01.mp3".to_owned(), 4, 1)];
+    assert_eq!(tracks, right);
+
+    // What an earlier scan left in the library: the CD as disc 1, renumbered after the first one. The next scan puts it right,
+    // though its file did not change.
+    sea_orm::ConnectionTrait::execute_unprepared(
+        &sea_orm::Database::connect(format!("sqlite://{}?mode=rw", d.path().join("david.db").display())).await.unwrap(),
+        "UPDATE track SET disc = 1, number = 3 WHERE file = 'CD 4/w_CD01_TR01.mp3'",
+    )
+    .await
+    .unwrap();
+    let report = store.scan_kind(books.path(), "audiobook").await.unwrap();
+    assert_eq!((report.books_failed, report.tracks_updated), (0, 1), "{report:?}");
+    let mut tracks: Vec<(String, i64, i64)> = store.tracks_of(work).await.unwrap().into_iter().map(|t| (t.file, t.disc, t.number)).collect();
+    tracks.sort();
+    assert_eq!(tracks, right);
+}

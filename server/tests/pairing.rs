@@ -185,3 +185,39 @@ async fn the_device_list_names_the_owner() {
     assert!(store.device_row(paired.device_id).await.unwrap().unwrap().revoked_at.is_some());
     assert!(store.device_row(9999).await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn the_session_of_a_paired_device_slides_with_use_a_browser_session_does_not() {
+    let (dir, store) = open().await;
+    let (admin, anna) = admin_and_user(&store, Role::Member).await;
+    let e = store.create_enrollment(anna, false, admin).await.unwrap();
+    let paired = store.redeem_enrollment(&e.code, &key(4), "Annas phone").await.unwrap();
+    let device = store.create_session(anna, Role::Member, Some(paired.device_id)).await.unwrap();
+    let browser = store.create_session(anna, Role::Member, None).await.unwrap();
+    // Both were made 29 days ago: one day of the 30 is left.
+    let day = 86_400_000i64;
+    let soon = david_server::now_ms() + day;
+    raw(&dir)
+        .await
+        .execute_raw(Statement::from_string(
+            DbBackend::Sqlite,
+            format!("UPDATE session SET expires_at = {soon}, last_used = 0"),
+        ))
+        .await
+        .unwrap();
+
+    // The device is used: its session lasts the full 30 days from now again.
+    let info = store.session_for_token(&device).await.unwrap().expect("still valid");
+    assert!(info.expires_at > david_server::now_ms() + 29 * day, "renewed to 30 days from now");
+    // The browser session keeps its end.
+    let info = store.session_for_token(&browser).await.unwrap().expect("still valid");
+    assert!(info.expires_at <= soon, "a browser session does not slide");
+
+    // A session that has run out is not brought back by a use.
+    raw(&dir)
+        .await
+        .execute_raw(Statement::from_string(DbBackend::Sqlite, "UPDATE session SET expires_at = 1"))
+        .await
+        .unwrap();
+    assert!(store.session_for_token(&device).await.unwrap().is_none());
+}

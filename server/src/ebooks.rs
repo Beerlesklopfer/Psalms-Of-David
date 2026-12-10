@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The e-books (docs/spec-ebooks.md; project owner, 2026-11-09): the EPUB and PDF files of the e-book folders (`ebook_roots`), read by
-//! the reader of the app. Who sees which e-book is decided as for the audiobooks ([`EBOOK_VISIBLE`]).
+//! the reader of the app. Who sees which e-book is decided as for the audiobooks ([`ebook_visible`]).
+//! An EPUB or PDF in the folder of an album is a document of that album (`book_ebook`, [`Store::scan_album_documents`]): sheet music,
+//! a booklet; it is read in the same reader and seen by whoever sees the album.
 //!
 //! An EPUB is not shown as it is: the server makes a text of it ([`Text`]), chapter by chapter, block by block (headings, paragraphs,
 //! quotations, list items, pictures), with the emphasis of the words. The app draws that text itself, so a passage can be found again by
@@ -21,11 +23,23 @@ use crate::error::Result;
 use crate::store::Store;
 
 /// Which e-books a person sees, as `VISIBLE` for the books: an administrator all of them; the others the released ones within their age
-/// limit, and the exceptions given to them or to their role. A file that is gone is not listed. Needs the aliases `e` (ebook) and `p`
-/// (profile).
-pub(crate) const EBOOK_VISIBLE: &str = "(e.missing = 0 AND (p.role = 'admin' \
-     OR (e.released = 1 AND (p.max_age IS NULL OR e.min_age <= p.max_age)) \
-     OR EXISTS (SELECT 1 FROM ebook_release r WHERE r.ebook_id = e.id AND (r.profile_id = p.id OR r.role = p.role))))";
+/// limit, and the exceptions given to them or to their role. A document of an album (`book_ebook`) is seen by whoever sees the album.
+/// A file that is gone is not listed. Needs the aliases `e` (ebook) and `p` (profile).
+pub(crate) fn ebook_visible() -> &'static str {
+    static RULE: OnceLock<String> = OnceLock::new();
+    RULE.get_or_init(|| {
+        format!(
+            "(e.missing = 0 AND (p.role = 'admin' \
+             OR (e.released = 1 AND (p.max_age IS NULL OR e.min_age <= p.max_age)) \
+             OR EXISTS (SELECT 1 FROM ebook_release r WHERE r.ebook_id = e.id AND (r.profile_id = p.id OR r.role = p.role)) \
+             OR EXISTS (SELECT 1 FROM book_ebook be JOIN book b ON b.id = be.book_id WHERE be.ebook_id = e.id AND {})))",
+            crate::store::VISIBLE
+        )
+    })
+}
+
+/// Not a document of an album: the e-books of the e-book folders, which have their own list. Needs the alias `e`.
+const OWN_SHELF: &str = "NOT EXISTS (SELECT 1 FROM book_ebook be WHERE be.ebook_id = e.id)";
 
 /// The largest file of the e-book folders that is read (an EPUB is unpacked in memory).
 const MAX_FILE: u64 = 512 * 1024 * 1024;
@@ -46,6 +60,8 @@ pub struct Ebook {
     pub released: bool,
     pub min_age: i64,
     pub added_at: i64,
+    /// The album the e-book is a document of (it lies in its folder); `None` for an e-book of the e-book folders.
+    pub book_id: Option<i64>,
 }
 
 /// Where a person is in an e-book.
@@ -634,12 +650,12 @@ pub fn meta_of(path: &Path, format: &str) -> std::result::Result<Meta, EpubError
     Ok(m)
 }
 
+/// The e-book formats the reader shows: the one list for the e-book folders, the documents of the albums, the upload and a data CD.
+pub const FORMATS: &[&str] = &["epub", "pdf"];
+
 fn format_of(path: &Path) -> Option<&'static str> {
-    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "epub" => Some("epub"),
-        "pdf" => Some("pdf"),
-        _ => None,
-    }
+    let ending = path.extension()?.to_str()?.to_ascii_lowercase();
+    FORMATS.iter().copied().find(|f| *f == ending)
 }
 
 /// The e-book files below [root], leaving out [skip] (folders that are left out, or roots of their own); hidden files and folders too.
@@ -672,7 +688,8 @@ fn sql<const N: usize>(text: &str, values: [Value; N]) -> Statement {
     Statement::from_sql_and_values(DbBackend::Sqlite, text, values)
 }
 
-const COLUMNS: &str = "e.id, e.format, e.title, e.author, e.language, e.size_bytes, e.mtime_ms, e.released, e.min_age, e.added_at";
+const COLUMNS: &str = "e.id, e.format, e.title, e.author, e.language, e.size_bytes, e.mtime_ms, e.released, e.min_age, e.added_at, \
+     (SELECT be.book_id FROM book_ebook be WHERE be.ebook_id = e.id) AS book_id";
 
 fn row(r: &sea_orm::QueryResult) -> std::result::Result<Ebook, sea_orm::DbErr> {
     Ok(Ebook {
@@ -686,6 +703,7 @@ fn row(r: &sea_orm::QueryResult) -> std::result::Result<Ebook, sea_orm::DbErr> {
         released: r.try_get::<i64>("", "released")? == 1,
         min_age: r.try_get("", "min_age")?,
         added_at: r.try_get("", "added_at")?,
+        book_id: r.try_get("", "book_id")?,
     })
 }
 
@@ -705,7 +723,7 @@ impl Store {
         let known: HashMap<String, (i64, i64, i64)> = self
             .db
             .reader
-            .query_all_raw(sql("SELECT path, size_bytes, mtime_ms, missing FROM ebook", []))
+            .query_all_raw(sql(&format!("SELECT e.path, e.size_bytes, e.mtime_ms, e.missing FROM ebook e WHERE {OWN_SHELF}"), []))
             .await?
             .iter()
             .filter_map(|r| Some((r.try_get::<String>("", "path").ok()?, (r.try_get("", "size_bytes").ok()?, r.try_get("", "mtime_ms").ok()?, r.try_get("", "missing").ok()?))))
@@ -725,24 +743,9 @@ impl Store {
                 }
                 continue;
             }
-            let p = path.clone();
-            let meta = match tokio::task::spawn_blocking(move || meta_of(&p, format)).await {
-                Ok(Ok(m)) => m,
-                Ok(Err(e)) => {
-                    tracing::warn!(path = %path.display(), error = %e, "an e-book is left out");
-                    continue;
-                }
-                Err(_) => continue,
-            };
-            self.db
-                .writer
-                .execute_raw(sql(
-                    "INSERT INTO ebook (path, format, title, author, language, size_bytes, mtime_ms, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
-                     ON CONFLICT (path) DO UPDATE SET format = excluded.format, title = excluded.title, author = excluded.author, \
-                     language = excluded.language, size_bytes = excluded.size_bytes, mtime_ms = excluded.mtime_ms, missing = 0",
-                    [key.into(), format.into(), meta.title.into(), meta.author.into(), meta.language.into(), (size as i64).into(), mtime.into(), now_ms().into()],
-                ))
-                .await?;
+            if self.read_ebook_file(&path, format, size, mtime, false).await?.is_none() {
+                continue;
+            }
             if before.is_some() {
                 report.changed += 1;
             } else {
@@ -758,13 +761,145 @@ impl Store {
         Ok(report)
     }
 
-    /// The e-books [profile] sees, by author and title.
+    /// Reads the details of one file and keeps them in `ebook` (a new row, or the row of that path made new); the id, or `None` when
+    /// the file cannot be read (it is left out, and logged).
+    /// [document]: a document of an album, whose file name is its title as it is (`Jingle Bells - Piano.pdf` is no `Author - Title`).
+    async fn read_ebook_file(&self, path: &Path, format: &'static str, size: u64, mtime: i64, document: bool) -> Result<Option<i64>> {
+        let p = path.to_path_buf();
+        let meta = match tokio::task::spawn_blocking(move || meta_of(&p, format)).await {
+            Ok(Ok(mut m)) if document => {
+                let stem = path.file_stem().map(|s| s.to_string_lossy().trim().to_owned()).unwrap_or_default();
+                if let Some((author, title)) = stem.split_once(" - ")
+                    && m.author.trim() == author.trim()
+                    && m.title.trim() == title.trim()
+                {
+                    m.title = stem;
+                    m.author = String::new();
+                }
+                m
+            }
+            Ok(Ok(m)) => m,
+            Ok(Err(e)) => {
+                tracing::warn!(path = %path.display(), error = %e, "an e-book is left out");
+                return Ok(None);
+            }
+            Err(_) => return Ok(None),
+        };
+        let key = path.to_string_lossy().into_owned();
+        let row = self
+            .db
+            .writer
+            .query_one_raw(sql(
+                "INSERT INTO ebook (path, format, title, author, language, size_bytes, mtime_ms, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+                 ON CONFLICT (path) DO UPDATE SET format = excluded.format, title = excluded.title, author = excluded.author, \
+                 language = excluded.language, size_bytes = excluded.size_bytes, mtime_ms = excluded.mtime_ms, missing = 0 RETURNING id",
+                [key.into(), format.into(), meta.title.into(), meta.author.into(), meta.language.into(), (size as i64).into(), mtime.into(), now_ms().into()],
+            ))
+            .await?;
+        Ok(row.map(|r| r.try_get("", "id")).transpose()?)
+    }
+
+    /// Reads the documents of the albums: an EPUB or PDF in the folder of an album (or below it, not in the folder of another album)
+    /// is linked to the album (`book_ebook`). A new or changed file is read again; a document that is gone is marked so; one that moved
+    /// to another album goes with it. Returns how many documents the albums have.
+    pub async fn scan_album_documents(&self) -> Result<usize> {
+        let rows: Vec<(i64, String)> = self
+            .db
+            .reader
+            .query_all_raw(sql("SELECT id, folder FROM book", []))
+            .await?
+            .iter()
+            .filter_map(|r| Some((r.try_get::<i64>("", "id").ok()?, r.try_get::<String>("", "folder").ok()?)))
+            .collect();
+        let roots = self.album_roots().await?;
+        let found: Vec<(i64, PathBuf, &'static str, u64, i64)> = tokio::task::spawn_blocking(move || {
+            // The folder of a book is kept relative to its import folder.
+            let books: Vec<(i64, PathBuf)> = rows.into_iter().filter_map(|(id, folder)| Some((id, roots.iter().map(|r| r.join(&folder)).find(|p| p.is_dir())?))).collect();
+            let mut out = Vec::new();
+            for (id, folder) in &books {
+                // The folder of another album inside this one is that album's.
+                let inner: Vec<PathBuf> = books.iter().filter(|(o, f)| o != id && f != folder && f.starts_with(folder)).map(|(_, f)| f.clone()).collect();
+                out.extend(files(folder, &inner).into_iter().map(|(p, fmt, size, mtime)| (*id, p, fmt, size, mtime)));
+            }
+            out
+        })
+        .await
+        .unwrap_or_default();
+        let known: HashMap<String, (i64, i64, i64, i64)> = self
+            .db
+            .reader
+            .query_all_raw(sql("SELECT e.path, e.size_bytes, e.mtime_ms, e.missing, be.book_id FROM ebook e JOIN book_ebook be ON be.ebook_id = e.id", []))
+            .await?
+            .iter()
+            .filter_map(|r| {
+                Some((r.try_get::<String>("", "path").ok()?, (r.try_get("", "size_bytes").ok()?, r.try_get("", "mtime_ms").ok()?, r.try_get("", "missing").ok()?, r.try_get("", "book_id").ok()?)))
+            })
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        for (book, path, format, size, mtime) in found {
+            let key = path.to_string_lossy().into_owned();
+            seen.insert(key.clone());
+            if let Some(&(s, m, missing, b)) = known.get(&key)
+                && s == size as i64
+                && m == mtime
+                && b == book
+            {
+                if missing == 1 {
+                    self.db.writer.execute_raw(sql("UPDATE ebook SET missing = 0 WHERE path = ?", [key.into()])).await?;
+                }
+                continue;
+            }
+            let Some(id) = self.read_ebook_file(&path, format, size, mtime, true).await? else { continue };
+            self.db
+                .writer
+                .execute_raw(sql("INSERT INTO book_ebook (ebook_id, book_id) VALUES (?, ?) ON CONFLICT (ebook_id) DO UPDATE SET book_id = excluded.book_id", [id.into(), book.into()]))
+                .await?;
+        }
+        for (path, (_, _, missing, _)) in known {
+            if missing == 0 && !seen.contains(&path) {
+                self.db.writer.execute_raw(sql("UPDATE ebook SET missing = 1 WHERE path = ?", [path.into()])).await?;
+            }
+        }
+        Ok(seen.len())
+    }
+
+    /// The folders the albums are kept in, relative to which `book.folder` is written: the audiobook and the music folders.
+    pub(crate) async fn album_roots(&self) -> Result<Vec<PathBuf>> {
+        let state = self.import_state().await?;
+        Ok(state.roots.iter().chain(state.music_roots.iter()).map(PathBuf::from).collect())
+    }
+
+    /// The documents of an album that [profile] sees (all of them when the album is seen), by file name.
+    pub async fn book_documents(&self, profile: i64, book: i64) -> Result<Vec<Ebook>> {
+        let rule = ebook_visible();
+        let rows = self
+            .db
+            .reader
+            .query_all_raw(sql(
+                &format!("SELECT {COLUMNS} FROM ebook e JOIN book_ebook d ON d.ebook_id = e.id JOIN profile p ON p.id = ? WHERE d.book_id = ? AND {rule} ORDER BY e.path"),
+                [profile.into(), book.into()],
+            ))
+            .await?;
+        Ok(rows.iter().map(row).collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Every document of an album that is there, for the administration and the tools.
+    pub async fn all_book_documents(&self, book: i64) -> Result<Vec<Ebook>> {
+        let rows = self
+            .db
+            .reader
+            .query_all_raw(sql(&format!("SELECT {COLUMNS} FROM ebook e JOIN book_ebook d ON d.ebook_id = e.id WHERE d.book_id = ? AND e.missing = 0 ORDER BY e.path"), [book.into()]))
+            .await?;
+        Ok(rows.iter().map(row).collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The e-books [profile] sees, by author and title (the e-books of the e-book folders; the documents of the albums are with them).
     pub async fn ebooks(&self, profile: i64) -> Result<Vec<Ebook>> {
         let rows = self
             .db
             .reader
             .query_all_raw(sql(
-                &format!("SELECT {COLUMNS} FROM ebook e JOIN profile p ON p.id = ? WHERE {EBOOK_VISIBLE} ORDER BY e.author COLLATE NOCASE, e.title COLLATE NOCASE, e.id"),
+                &format!("SELECT {COLUMNS} FROM ebook e JOIN profile p ON p.id = ? WHERE {OWN_SHELF} AND {} ORDER BY e.author COLLATE NOCASE, e.title COLLATE NOCASE, e.id", ebook_visible()),
                 [profile.into()],
             ))
             .await?;
@@ -776,7 +911,7 @@ impl Store {
         let r = self
             .db
             .reader
-            .query_one_raw(sql(&format!("SELECT {COLUMNS}, e.path FROM ebook e JOIN profile p ON p.id = ? WHERE e.id = ? AND {EBOOK_VISIBLE}"), [profile.into(), id.into()]))
+            .query_one_raw(sql(&format!("SELECT {COLUMNS}, e.path FROM ebook e JOIN profile p ON p.id = ? WHERE e.id = ? AND {}", ebook_visible()), [profile.into(), id.into()]))
             .await?;
         let Some(r) = r else { return Ok(None) };
         let path: String = r.try_get("", "path")?;
@@ -785,7 +920,7 @@ impl Store {
 
     /// Every e-book for the administrator, the ones not yet released first.
     pub async fn all_ebooks(&self) -> Result<Vec<Ebook>> {
-        let rows = self.db.reader.query_all_raw(sql(&format!("SELECT {COLUMNS} FROM ebook e WHERE e.missing = 0 ORDER BY e.released, e.author COLLATE NOCASE, e.title COLLATE NOCASE"), [])).await?;
+        let rows = self.db.reader.query_all_raw(sql(&format!("SELECT {COLUMNS} FROM ebook e WHERE e.missing = 0 AND {OWN_SHELF} ORDER BY e.released, e.author COLLATE NOCASE, e.title COLLATE NOCASE"), [])).await?;
         Ok(rows.iter().map(row).collect::<std::result::Result<_, _>>()?)
     }
 

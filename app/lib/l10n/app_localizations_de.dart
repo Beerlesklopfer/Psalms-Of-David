@@ -583,6 +583,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get filterEbooks => 'E-Books';
 
   @override
+  String get documentsHeader => 'Begleitmaterial';
+
+  @override
   String get ebookNotDownloaded =>
       'Nicht heruntergeladen · offline nicht lesbar';
 
@@ -1091,6 +1094,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Der Server hat Autor, Titel oder Nummern nicht akzeptiert.';
 
   @override
+  String get cdErrDuplicateFileNames =>
+      'Zwei Titel bekämen nach dem Dateischema des Servers denselben Dateinamen. Gib den Titeln verschiedene Namen oder nimm die Titelnummer ins Schema auf.';
+
+  @override
   String get cdErrPhotoLimit => 'Von dieser CD gibt es schon 12 Fotos.';
 
   @override
@@ -1103,6 +1110,13 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get cdErrInvalidBarcode =>
       'Die EAN/UPC ist nicht gültig (Länge oder Prüfziffer): bitte die Ziffern auf der Hülle prüfen.';
+
+  @override
+  String get cdErrNoDiscogsToken =>
+      'Der Server hat keinen Discogs-Schlüssel, deshalb kann Discogs nicht gefragt werden. Ein Administrator trägt ihn in den CD-Import-Einstellungen ein.';
+
+  @override
+  String get cdErrNoCover => 'Die gewählte Ausgabe hat kein Bild.';
 
   @override
   String get cdErrUnreadableFile =>
@@ -1993,6 +2007,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get profilePinCurrent => 'Aktuelle PIN oder Passwort';
+
+  @override
+  String get profilePinForgotHint =>
+      'Passwort vergessen? Im Browser auf der Anmeldeseite des Servers zurücksetzen.';
 
   @override
   String get profilePinNew => 'Neue PIN oder neues Passwort';

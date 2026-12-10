@@ -29,8 +29,11 @@ pub const MAX_UPLOAD_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 20_000;
 
-const AUDIO: &[&str] = &["mp3", "m4a", "m4b", "flac", "ogg", "opus"];
+// What an album folder may hold, as the library reads it: audio files, pictures (the cover), and documents (e-books: sheet music, a
+// booklet), which become documents of the album. Every other file is left out.
+const AUDIO: &[&str] = crate::scan::AUDIO_EXTENSIONS;
 const PICTURES: &[&str] = &["jpg", "jpeg", "png"];
+const DOCUMENTS: &[&str] = crate::ebooks::FORMATS;
 /// The endings that are accepted for an upload.
 pub const ARCHIVE_ENDINGS: &[&str] = &["zip", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "rar", "7z"];
 
@@ -80,6 +83,11 @@ impl Uploads {
         self.dir.join(id.to_string()).join("unpacked")
     }
 
+    /// Where the files of a data CD are copied while it is read (`datacd.rs`); renamed to `files_dir` when every file is there.
+    pub fn reading_dir(&self, id: i64) -> PathBuf {
+        self.dir.join(id.to_string()).join("reading")
+    }
+
     pub fn enqueue(&self, id: i64) {
         let _ = self.tx.send(id);
     }
@@ -91,13 +99,18 @@ pub fn archive_ending(name: &str) -> Option<String> {
     ARCHIVE_ENDINGS.contains(&ending.as_str()).then_some(ending)
 }
 
+/// Is this file name that of an audio file the import takes?
+pub fn is_audio(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|e| AUDIO.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))
+}
+
 /// A path that was dropped as a file of a folder (`Album/CD 1/01.mp3`), as safe components below the job's folder:
-/// no `..`, no empty parts, cleaned names, at most 8 levels. `None` if it is no audio file or picture.
+/// no `..`, no empty parts, cleaned names, at most 8 levels. `None` if it is no audio file, picture or document.
 pub fn dropped_path(raw: &str) -> Option<Vec<String>> {
     let parts: Vec<String> = raw.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").map(|p| clean_name(p, "file")).collect();
     let last = parts.last()?;
     let ending = Path::new(last).extension()?.to_string_lossy().to_ascii_lowercase();
-    ((AUDIO.contains(&ending.as_str()) || PICTURES.contains(&ending.as_str())) && parts.len() <= 8).then_some(parts)
+    ([AUDIO, PICTURES, DOCUMENTS].iter().any(|kind| kind.contains(&ending.as_str())) && parts.len() <= 8).then_some(parts)
 }
 
 /// Does the whole job; the text is the result shown to the administrator.
@@ -244,17 +257,22 @@ fn extract(archive: &Path, out: &Path) -> Result<(), String> {
     }
 }
 
-/// Moves the audio files and pictures of every album folder under `unpacked` into
-/// `root/<Author>/<Title>/` and returns the names of the albums.
+/// Moves the audio files, pictures and documents of every album folder under `unpacked` into
+/// `root/<Author>/<Title>/` and returns the names of the albums. Documents in a folder without audio files (a CD with the folders
+/// `MP3` and `PDF`) go to the album of the nearest folder above them with audio files, else to the first album of the upload.
 fn place(unpacked: &Path, root: &Path) -> Result<Vec<String>, String> {
     let base = unpacked.canonicalize().map_err(|e| e.to_string())?;
     let mut folders: Vec<PathBuf> = Vec::new();
     collect(&base, &base, &mut folders)?;
     folders.sort();
     let mut albums = Vec::new();
+    // Where each folder's album went, and the documents still without an album.
+    let mut placed: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut loose: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
     for folder in folders {
         let mut audio: Vec<PathBuf> = Vec::new();
         let mut pictures: Vec<PathBuf> = Vec::new();
+        let mut documents: Vec<PathBuf> = Vec::new();
         for entry in fs::read_dir(&folder).map_err(|e| e.to_string())?.filter_map(|e| e.ok()) {
             let path = entry.path();
             // Links are not followed and not kept.
@@ -264,12 +282,18 @@ fn place(unpacked: &Path, root: &Path) -> Result<Vec<String>, String> {
             match ending(&path) {
                 Some(e) if AUDIO.contains(&e.as_str()) => audio.push(path),
                 Some(e) if PICTURES.contains(&e.as_str()) => pictures.push(path),
+                Some(e) if DOCUMENTS.contains(&e.as_str()) => documents.push(path),
                 _ => {}
             }
         }
         if audio.is_empty() {
+            if !documents.is_empty() {
+                documents.sort();
+                loose.push((folder, documents));
+            }
             continue;
         }
+        documents.sort();
         audio.sort();
         let first = tags::read(&audio[0]).ok();
         let author = first.as_ref().and_then(|t| t.album_artist.clone().or_else(|| t.artist.clone()));
@@ -284,7 +308,7 @@ fn place(unpacked: &Path, root: &Path) -> Result<Vec<String>, String> {
         let author = clean_name(&author.or(folder_author).unwrap_or_default(), "Unknown");
         let title = clean_name(&title.or(folder_title).unwrap_or_default(), "Unknown");
         let files: Vec<(&PathBuf, String)> = distinct_names(
-            audio.iter().chain(pictures.iter()).map(|p| (p, p.file_name().map(|n| clean_name(&n.to_string_lossy(), "file")).unwrap_or_default())),
+            audio.iter().chain(pictures.iter()).chain(documents.iter()).map(|p| (p, p.file_name().map(|n| clean_name(&n.to_string_lossy(), "file")).unwrap_or_default())),
         );
         // Never over an album that is there already: two uploads with the same tags (or two without tags, both
         // `Unknown/Unknown`) would replace each other's files. The second one goes to `Title (2)` and so on; the
@@ -294,9 +318,33 @@ fn place(unpacked: &Path, root: &Path) -> Result<Vec<String>, String> {
         for (path, name) in &files {
             move_file(path, &dest.join(name))?;
         }
+        placed.push((folder, dest));
         albums.push(format!("{author} - {title}"));
     }
+    for (folder, documents) in loose {
+        let home = placed.iter().filter(|(f, _)| folder.starts_with(f)).max_by_key(|(f, _)| f.components().count()).or(placed.first());
+        let Some((_, dest)) = home else { break };
+        for path in documents {
+            let name = path.file_name().map(|n| clean_name(&n.to_string_lossy(), "file")).unwrap_or_default();
+            move_file(&path, &free_name(dest, &name))?;
+        }
+    }
     Ok(albums)
+}
+
+/// A free name in [dir] for a file: [name], or `name (2).ending` and so on when that is taken.
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let (stem, ending) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_owned(), format!(".{e}")),
+        _ => (name.to_owned(), String::new()),
+    };
+    let mut candidate = dir.join(name);
+    let mut n = 2;
+    while candidate.symlink_metadata().is_ok() {
+        candidate = dir.join(format!("{stem} ({n}){ending}"));
+        n += 1;
+    }
+    candidate
 }
 
 /// The folders below `dir` (and `dir` itself), without following links.
@@ -321,12 +369,20 @@ fn ending(path: &Path) -> Option<String> {
 /// A name that is safe as one folder or file name on every system: no separators, no
 /// control characters, no leading dots, not too long.
 pub fn clean_name(name: &str, fallback: &str) -> String {
+    let cleaned: String = clean_chars(name).chars().take(NAME_MAX).collect();
+    if cleaned.is_empty() { fallback.to_owned() } else { cleaned }
+}
+
+/// The longest name `clean_name` gives, in characters.
+pub const NAME_MAX: usize = 120;
+
+/// `clean_name` without the cut at `NAME_MAX`: separators and control characters replaced, leading dots and outer blanks removed.
+pub fn clean_chars(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
         .collect();
-    let cleaned: String = cleaned.trim().trim_start_matches('.').trim().chars().take(120).collect();
-    if cleaned.is_empty() { fallback.to_owned() } else { cleaned }
+    cleaned.trim().trim_start_matches('.').trim().to_owned()
 }
 
 /// Makes the names of the files of one album distinct: two names that are the same after `clean_name` (cut at 120

@@ -78,6 +78,8 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(handlers::healthz))
         .route("/admin/login", get(handlers::login_page).post(handlers::login_submit))
         .route("/admin/logout", post(handlers::logout))
+        .route("/admin/forgot", get(handlers::password_reset::forgot_page).post(handlers::password_reset::forgot_submit))
+        .route("/admin/reset", get(handlers::password_reset::reset_page).post(handlers::password_reset::reset_submit))
         .route("/admin/users", get(handlers::users_page))
         .route("/admin/users/{id}/photos", get(handlers::user_photos_page))
         .route("/admin/rpc/user.photos", post(handlers::user_photos_save))
@@ -171,6 +173,8 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/rpc/settings.save", post(handlers::settings_save))
         .route("/admin/rpc/settings.cd", post(handlers::cd_settings_save))
         .route("/admin/rpc/settings.photos", post(handlers::photo_settings_save))
+        .route("/admin/rpc/settings.mail", post(handlers::password_reset::mail_settings_save))
+        .route("/admin/rpc/mail.test", post(handlers::password_reset::mail_test))
         .route("/admin/rpc/cd.drive", get(handlers::cd_drive_panel))
         .route("/admin/rpc/cd.rip", post(handlers::cd_rip))
         .route("/admin/rpc/cd.preview", get(handlers::cd_preview))
@@ -179,6 +183,7 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/rpc/cd.dismiss", post(handlers::cd_dismiss))
         .route("/admin/rpc/cd.log_clear", post(handlers::cd_log_clear))
         .route("/admin/rpc/cd.eject", post(handlers::cd_eject))
+        .route("/admin/rpc/cd.read_files", post(handlers::cd_read_files))
         .route("/admin/rpc/mcp.token_create", post(handlers::mcp_token_create))
         .route("/admin/rpc/mcp.prompt_save", post(handlers::mcp_prompt_save))
         .route("/admin/rpc/access.check", post(handlers::access_check))
@@ -295,10 +300,12 @@ async fn security_headers(req: Request, next: Next) -> Response {
 
 /// Refuses a state-changing request of a signed-in browser unless it carries the
 /// CSRF token of its session, in the header `X-CSRF-Token` (HTMX) or in the form
-/// field `csrf` (plain forms). Signing in is exempt, because there is no session
-/// yet; the cookie is `SameSite=Strict`, which covers that case.
+/// field `csrf` (plain forms). Signing in and the pages of a forgotten password are
+/// exempt, because there is no session yet: they check their form against the sign-in
+/// cookie instead (`SameSite=Strict`).
 async fn csrf_check(req: Request, next: Next) -> Response {
-    let needs_check = req.method() == Method::POST && req.uri().path() != "/admin/login";
+    // The pages of a forgotten password have no session either and are protected the same way (`handlers::password_reset`).
+    let needs_check = req.method() == Method::POST && !matches!(req.uri().path(), "/admin/login" | "/admin/forgot" | "/admin/reset");
     let session_tokens = cookies(req.headers(), COOKIE);
     if !needs_check || session_tokens.is_empty() {
         return next.run(req).await;

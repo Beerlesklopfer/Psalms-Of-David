@@ -38,7 +38,10 @@ const List<String> kCdErrorCodes = [
   'invalid_release',
   'track_numbers',
   'invalid_meta',
+  'duplicate_file_names', // two tracks would get the same file name (checked before the disc is read)
   'invalid_barcode',
+  'no_discogs_token', // Discogs was asked for, but the server has no token for it
+  'no_cover', // the chosen release has no picture
   'photo_limit',
   'photo_type',
   'photo_size',
@@ -114,7 +117,10 @@ String cdErrorText(AppLocalizations l, String code) {
     'invalid_release': l.cdErrInvalidRelease,
     'track_numbers': l.cdErrTrackNumbers,
     'invalid_meta': l.cdErrInvalidMeta,
+    'duplicate_file_names': l.cdErrDuplicateFileNames,
     'invalid_barcode': l.cdErrInvalidBarcode,
+    'no_discogs_token': l.cdErrNoDiscogsToken,
+    'no_cover': l.cdErrNoCover,
     'photo_limit': l.cdErrPhotoLimit,
     'photo_type': l.coverNoPicture,
     'photo_size': l.cdErrPhotoSize,

@@ -90,7 +90,11 @@ pub const KEYS: &[&str] = &[
     "musicbrainz_contact",
     "cd_musicbrainz_url",
     "cd_coverart_url",
+    "discogs_token",
 ];
+
+/// The settings that are secrets: the pages never show their value, only whether one is set.
+pub const SECRET_KEYS: &[&str] = &["discogs_token"];
 
 /// Is this key part of the CD import group?
 pub fn is_cd_key(key: &str) -> bool {
@@ -242,6 +246,12 @@ pub struct CdSettings {
     pub musicbrainz_url: String,
     #[serde(skip)]
     pub coverart_url: String,
+    /// The personal access token for Discogs (`discogs.rs`); empty = Discogs is not asked. A secret: never sent to the apps or shown.
+    #[serde(skip)]
+    pub discogs_token: String,
+    /// Is there a token, so that Discogs may be asked?
+    #[serde(skip)]
+    pub discogs_ready: bool,
 }
 
 /// Why a value was refused; each code has a text `cd.verr.<code>` in the catalogs.
@@ -255,6 +265,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "template_unsafe",
     "template_unknown_placeholder",
     "template_missing_placeholder",
+    "invalid_token",
 ];
 
 /// The check of one value: the value as it is stored (trimmed, normalised), or `None` if it is refused.
@@ -300,6 +311,7 @@ pub fn check(key: &str, raw: &str) -> std::result::Result<String, &'static str> 
         "cd_target_kind" => one_of(KINDS),
         "cd_log_keep" => number(LOG_KEEP_RANGE.0, LOG_KEEP_RANGE.1),
         "musicbrainz_contact" => text(plain(v, 200) && !v.contains(['(', ')'])),
+        "discogs_token" => if v.is_empty() || crate::discogs::is_token(v) { Ok(v.to_owned()) } else { Err("invalid_token") },
         "cd_musicbrainz_url" | "cd_coverart_url" => {
             if v.is_empty() {
                 Ok(String::new())
@@ -493,6 +505,8 @@ impl CdSettings {
             contact: get("musicbrainz_contact"),
             musicbrainz_url: get("cd_musicbrainz_url"),
             coverart_url: get("cd_coverart_url"),
+            discogs_ready: !get("discogs_token").is_empty(),
+            discogs_token: get("discogs_token"),
         }
     }
 
@@ -563,6 +577,8 @@ mod tests {
         assert!(validate("cd_musicbrainz_url", "ftp://x").is_none() && validate("cd_musicbrainz_url", "").is_some());
         assert!(validate("musicbrainz_contact", "me@example.org").is_some() && validate("musicbrainz_contact", "a (b)").is_none());
         assert!(validate("unknown_key", "x").is_none());
+        assert!(validate("discogs_token", "").is_some() && validate("discogs_token", "AbCdEf0123456789AbCdEf0123456789AbCdEf01").is_some());
+        assert!(validate("discogs_token", "Discogs token=abc").is_none() && validate("discogs_token", "x").is_none());
     }
 
     #[test]

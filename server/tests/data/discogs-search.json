@@ -1,0 +1,10 @@
+{
+  "pagination": { "page": 1, "pages": 1, "per_page": 25, "items": 3, "urls": {} },
+  "results": [
+    { "id": 1234567, "type": "release", "title": "Herbert von Karajan (2)* - Die Zauberflöte (Auszüge)", "year": "1991", "country": "Germany",
+      "format": ["CD", "Album"], "label": ["Deutsche Grammophon", "Polydor"], "catno": "431 080-2", "barcode": ["4 010276 005247", "431 080-2"],
+      "thumb": "https://i.discogs.com/thumb.jpg", "cover_image": "https://i.discogs.com/primary.jpg", "resource_url": "https://api.discogs.com/releases/1234567" },
+    { "id": 999, "type": "master", "title": "Herbert von Karajan - Die Zauberflöte", "year": "1991" },
+    { "id": 7654321, "type": "release", "title": "Various - Andere Ausgabe", "year": "", "country": "Europe", "format": ["CD"], "label": [], "catno": "none", "barcode": [] }
+  ]
+}

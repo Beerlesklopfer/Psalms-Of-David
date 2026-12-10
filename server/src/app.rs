@@ -219,6 +219,7 @@ pub async fn run(
         cd: cd.clone(),
         features: config.features,
     };
+    let uploads_for_mcp = state.uploads.clone();
     // Every address of the list, each its own socket: `[::]` listens on IPv6 only, so that it can sit next to
     // `0.0.0.0` (IPv4). A machine without IPv6 skips the IPv6 address with a warning, as long as another one is left.
     let mut all = vec![config.listen];
@@ -262,7 +263,7 @@ pub async fn run(
     }));
     if config.mcp {
         tracing::info!("MCP endpoint on /mcp (tokens are made in the settings)");
-        router = router.merge(crate::mcp::router(crate::mcp::McpState { store: store.clone(), library: config.library.clone(), cd: cd_for_mcp }));
+        router = router.merge(crate::mcp::router(crate::mcp::McpState { store: store.clone(), library: config.library.clone(), cd: cd_for_mcp, uploads: Some(uploads_for_mcp) }));
     }
     match tls {
         None => {
@@ -281,7 +282,8 @@ pub async fn run(
                 let listener = tokio::net::TcpListener::from_std(l)?;
                 let router = router.clone();
                 let stop = shutdown.clone();
-                servers.spawn(async move { axum::serve(listener, router).with_graceful_shutdown(async move { stop.notified().await }).await });
+                // The address of the browser reaches the handlers (`ConnectInfo`): the requests for a password link are limited per address.
+                servers.spawn(async move { axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(async move { stop.notified().await }).await });
             }
             while let Some(done) = servers.join_next().await {
                 done.map_err(|e| Error::WriteFailed(e.to_string()))??;
@@ -302,7 +304,7 @@ pub async fn run(
             let mut servers = tokio::task::JoinSet::new();
             for l in std_listeners {
                 let (rustls, handle, router) = (rustls.clone(), handle.clone(), router.clone());
-                servers.spawn(async move { axum_server::from_tcp_rustls(l, rustls)?.handle(handle).serve(router.into_make_service()).await });
+                servers.spawn(async move { axum_server::from_tcp_rustls(l, rustls)?.handle(handle).serve(router.into_make_service_with_connect_info::<std::net::SocketAddr>()).await });
             }
             while let Some(done) = servers.join_next().await {
                 done.map_err(|e| Error::WriteFailed(e.to_string()))??;
@@ -367,7 +369,7 @@ pub async fn init_admin(data_dir: &std::path::Path, name: &str, pin: &str) -> Re
 }
 
 /// Sets a new PIN or password for an existing user: for the one who forgot theirs. The user is
-/// signed out everywhere (their sessions end) and a lock after failed attempts is lifted.
+/// signed out in every browser (paired devices stay connected) and a lock after failed attempts is lifted.
 pub async fn set_password(data_dir: &std::path::Path, name: &str, pin: &str) -> Result<()> {
     if !crate::auth::valid_secret(pin) {
         return Err(Error::InvalidPin);

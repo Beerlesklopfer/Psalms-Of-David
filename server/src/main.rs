@@ -33,7 +33,7 @@ fn main() -> ExitCode {
         }
         Command::Init { data_dir, name } => init(&data_dir, &name),
         Command::UsersList { data_dir } => users_list(&data_dir),
-        Command::UsersPassword { data_dir, name } => users_password(&data_dir, &name),
+        Command::UsersPassword { data_dir, name, password } => users_password(&data_dir, &name, password),
         Command::Reindex { data_dir } => reindex(&data_dir),
         Command::Prune { data_dir, dry_run, force } => prune(&data_dir, dry_run, force),
         Command::RenewCert { data_dir, listen } => match david_server::tls::renew_certificate(&data_dir, listen) {
@@ -111,10 +111,12 @@ fn users_list(data_dir: &std::path::Path) -> u8 {
     match runtime.block_on(david_server::app::list_users(data_dir)) {
         Ok(users) => {
             let width = users.iter().map(|(u, _)| u.name.chars().count()).max().unwrap_or(0).max(4);
-            println!("{:<width$}  {:<8}  {:>7}  {:<3}  FULL NAME", "NAME", "ROLE", "DEVICES", "PIN");
+            let mail_width = users.iter().map(|(u, _)| u.email.as_deref().map_or(1, |e| e.chars().count())).max().unwrap_or(0).max(6);
+            println!("{:<width$}  {:<8}  {:>7}  {:<3}  {:<mail_width$}  FULL NAME", "NAME", "ROLE", "DEVICES", "PIN", "E-MAIL");
             for (u, pin) in &users {
                 let full = [u.first_name.as_deref(), u.last_name.as_deref()].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
-                println!("{:<width$}  {:<8}  {:>7}  {:<3}  {full}", u.name, u.role, u.devices, if *pin { "yes" } else { "no" });
+                let email = u.email.as_deref().unwrap_or("-");
+                println!("{:<width$}  {:<8}  {:>7}  {:<3}  {email:<mail_width$}  {full}", u.name, u.role, u.devices, if *pin { "yes" } else { "no" });
             }
             0
         }
@@ -126,8 +128,7 @@ fn users_list(data_dir: &std::path::Path) -> u8 {
 }
 
 /// Sets a new PIN or password for an existing user.
-fn users_password(data_dir: &std::path::Path, name: &str) -> u8 {
-    let Some(pin) = read_secret() else { return 1 };
+fn users_password(data_dir: &std::path::Path, name: &str, password: Option<String>) -> u8 {
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,
         Err(e) => {
@@ -135,9 +136,37 @@ fn users_password(data_dir: &std::path::Path, name: &str) -> u8 {
             return 1;
         }
     };
+    // The user first: a wrong name or data folder is said before anything is asked.
+    let name = match runtime.block_on(david_server::app::list_users(data_dir)) {
+        Ok(users) => match users.iter().find(|(u, _)| u.name == name).or_else(|| users.iter().find(|(u, _)| u.name.eq_ignore_ascii_case(name))) {
+            Some((u, _)) => u.name.clone(),
+            None => {
+                let names: Vec<&str> = users.iter().map(|(u, _)| u.name.as_str()).collect();
+                eprintln!("david: there is no user named {name} in {} (the users are: {})", data_dir.display(), names.join(", "));
+                return 1;
+            }
+        },
+        Err(e) => {
+            eprintln!("david: {e} ({})", data_dir.display());
+            return 1;
+        }
+    };
+    let pin = match password {
+        Some(p) if david_server::auth::valid_secret(&p) => p,
+        Some(_) => {
+            eprintln!("david: a PIN has 4 to 12 digits; a password has 8 to 64 characters with letters and digits");
+            return 1;
+        }
+        None => {
+            eprintln!("New PIN or password for {name} ({}):", data_dir.display());
+            let Some(p) = read_secret() else { return 1 };
+            p
+        }
+    };
+    let name = name.as_str();
     match runtime.block_on(david_server::app::set_password(data_dir, name, &pin)) {
         Ok(()) => {
-            println!("New PIN set for {name}; they are signed out everywhere and any lock is lifted.");
+            println!("New PIN set for {name}; they are signed out in every browser (paired devices stay connected) and any lock is lifted.");
             0
         }
         Err(e) => {
