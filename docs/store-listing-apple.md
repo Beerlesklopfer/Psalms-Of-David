@@ -1,0 +1,125 @@
+# App Store: listing of Psalms and Psalms for iPad
+
+The texts for App Store Connect, German as the primary language and English as a localisation. They serve both apps (Psalms for iPhone,
+`com.the-abraham-box.psalm`, and Psalms for iPad, `com.the-abraham-box.psalm.ipad`); only the name differs. Keep this file and App Store Connect
+in step. The Google Play texts are in `store-listing-play.md`.
+
+Limits of the App Store: name 30 characters, subtitle 30, promotional text 170 (can be changed without a new version), description 4000,
+keywords 100 (comma-separated, no spaces needed, words of the name and the category are counted anyway and need not be repeated).
+
+Apple's rules for the metadata (App Review Guidelines 2.3): no other mobile platforms by name (no "Android"), no prices, no names of other apps or
+brands, no keywords stuffed into name or subtitle. Desktop systems for the server (Linux, macOS, Windows) may be named. The description says
+plainly that the app needs a David server, as the review notes do (guideline 2.1: the reviewers get a demo server, see `releasing.md`).
+
+## App information (once per app)
+
+| Field | Psalms (iPhone) | Psalms for iPad |
+|---|---|---|
+| Name | Psalms | Psalms for iPad |
+| Primary category | Music | Music |
+| Secondary category | Books (fits the audiobooks) | Books |
+| Age rating | 4+ (no objectionable content of its own; what plays comes from the family's server) | 4+ |
+| Price | Free, no in-app purchases | Free |
+| Copyright | 2026 Jörg Bernau | 2026 Jörg Bernau |
+| Support URL | https://beerlesklopfer.github.io/Psalms-Of-David/support.html | same |
+| Marketing URL | https://beerlesklopfer.github.io/Psalms-Of-David/ | same |
+| Privacy policy URL | https://beerlesklopfer.github.io/Psalms-Of-David/privacy.html | same |
+| App privacy ("nutrition label") | Data Not Collected | Data Not Collected |
+
+App names are unique in the App Store. If "Psalms" is taken, the name reserved when the app record was made in App Store Connect stays; then
+only the texts below change.
+
+"Data Not Collected" holds because the app sends data only to the family's own server, which Apple does not count as collection by the developer,
+and has no analytics, ads or tracking (privacy.html).
+
+## Deutsch (de-DE, Hauptsprache)
+
+**Untertitel** (≤ 30)
+
+    Hörbücher & Musik der Familie
+
+**Werbetext** (≤ 170)
+
+    Hörbücher, Musik und Podcasts vom eigenen Familienserver: mit Profilen für jedes Familienmitglied, Altersgrenzen für Kinder und Download zum Hören ohne Netz.
+
+**Beschreibung** (≤ 4000)
+
+    Psalms ist die App zu David, dem Medienserver für die Familie. Hörbücher, Musik, Podcasts und Radio liegen auf einem Rechner bei euch zu Hause, nicht in einer Cloud. Psalms spielt sie auf iPhone und iPad ab, für jedes Familienmitglied mit eigenem Profil.
+
+    Wichtig: Psalms ist nur der Player. Die App braucht einen David-Server, den ihr selbst betreibt (freie Software für Linux, macOS und Windows). Ohne Server gibt es nichts abzuspielen. Wer David betreut, gibt dir einen Code; damit verbindest du dein Gerät einmal, danach hörst du alles, was für dich freigegeben ist.
+
+    WAS PSALMS KANN
+    • Hörbücher und Musik vom eigenen Server hören, mit Bibliothek nach Autor, Sprecher, Interpret, Album und Genre
+    • Hörfortschritt auf allen Geräten: auf dem iPhone aufhören, auf dem iPad oder Mac weiterhören
+    • Herunterladen zum Hören ohne Netz, etwa im Auto oder im Urlaub; was du offline gehört hast, wird später abgeglichen
+    • Podcasts abonnieren, Radio hören, eigene Wiedergabelisten
+    • Wiedergabe im Hintergrund und auf dem Sperrbildschirm, Tempo ohne Tonhöhenänderung
+    • Mit Siri ein Hörbuch oder Album aus Psalms starten
+    • Suche, Schlagwörter und Filter, Titel ausblenden
+    • Verbinden per QR-Code oder durch Einfügen der Kopplungsadresse
+
+    FÜR FAMILIEN
+    • Ein Profil pro Person, mit eigenem Hörfortschritt und eigenen Wiedergabelisten
+    • Kinderprofile mit Altersgrenze: Kinder sehen nur, was für ihr Alter freigegeben ist
+    • Wochenplan mit Hörzeit für Kinder, eingestellt von den Eltern auf dem Server
+
+    DEINE DATEN BLEIBEN ZU HAUSE
+    Psalms zeigt keine Werbung, sammelt keine Nutzungsdaten und enthält keine Tracking- oder Analyseprogramme. Die App spricht nur mit eurem eigenen David-Server und, wenn du es auslöst, mit den Anbietern von Podcasts und Radiosendern. Die Verbindung zum Server ist verschlüsselt.
+
+    FREIE SOFTWARE
+    Psalms und David sind freie Software unter der AGPL. Den Quellcode, die Server-Pakete und die Anleitung zur Einrichtung findest du auf der Website.
+
+**Schlüsselwörter** (≤ 100)
+
+    Hörbuch,Hörbücher,Musik,Podcast,Radio,Familie,Kinder,Mediaserver,offline,Hörspiel,selbst gehostet
+
+## English (en-US)
+
+**Subtitle** (≤ 30)
+
+    Family audiobooks and music
+
+**Promotional text** (≤ 170)
+
+    Audiobooks, music and podcasts from your family's own server: a profile for everyone, age limits for children and downloads for listening without a network.
+
+**Description** (≤ 4000)
+
+    Psalms is the app for David, the media server for families. Audiobooks, music, podcasts and radio live on a computer in your own home, not in a cloud. Psalms plays them on iPhone and iPad, with a profile of their own for everyone in the family.
+
+    Please note: Psalms is only the player. It needs a David server that you run yourselves (free software for Linux, macOS and Windows). Without a server there is nothing to play. Whoever looks after David gives you a code; you connect your device with it once, and then you hear everything that is shared with you.
+
+    WHAT PSALMS DOES
+    • Listen to audiobooks and music from your own server, with a library by author, narrator, artist, album and genre
+    • Your progress on every device: stop on the iPhone, carry on on the iPad or Mac
+    • Download to listen without a network, in the car or on holiday; what you heard offline is synchronised later
+    • Subscribe to podcasts, listen to radio, make playlists
+    • Playback in the background and on the lock screen, speed without a change of pitch
+    • Start an audiobook or album from Psalms with Siri
+    • Search, labels and filters, hide titles
+    • Connect with a QR code or by pasting the pairing address
+
+    FOR FAMILIES
+    • A profile for each person, with their own progress and playlists
+    • Children's profiles with an age limit: children only see what is released for their age
+    • A weekly schedule with listening time for children, set by the parents on the server
+
+    YOUR DATA STAYS AT HOME
+    Psalms shows no ads, collects no usage data and contains no tracking or analytics. The app talks only to your own David server and, when you ask for it, to the providers of podcasts and radio stations. The connection to the server is encrypted.
+
+    FREE SOFTWARE
+    Psalms and David are free software under the AGPL. The source code, the server packages and the setup guide are on the website.
+
+**Keywords** (≤ 100)
+
+    audiobook,audiobooks,music,podcast,radio,family,kids,media server,offline,self-hosted,player,library
+
+## Screenshots (still to make)
+
+| Device | Size (portrait) | Note |
+|---|---|---|
+| iPhone 6.9" | 1320 × 2868 (or 1290 × 2796) | required; the smaller sizes are scaled from it |
+| iPad 13" | 2064 × 2752 (or 2048 × 2732) | required for Psalms for iPad |
+
+Three to five each, from the demo server: home (continue listening), album with tracks, player on the lock screen, offline view, children's
+profile. Same screens in German and English.
