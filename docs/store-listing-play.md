@@ -102,5 +102,5 @@ content of its own (reviews of "the app is empty" otherwise).
 |---|---|---|
 | App icon | 512 × 512 PNG, 32-bit | `site/icon.png` is only 256 × 256: export it again at 512 from the source |
 | Feature graphic | 1024 × 500 JPEG or PNG | required; no text that repeats the name only |
-| Phone screenshots | 2–8, 16:9 or 9:16, 320–3840 px on each side | from the demo server: home, album, player, offline |
+| Phone screenshots | 2–8, 16:9 or 9:16, 320–3840 px on each side | six from the demo server (1236 × 2196): home, album, player, music, podcast, e-book reader |
 | Tablet screenshots | 7" and 10", optional but needed for "designed for tablets" | |

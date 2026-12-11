@@ -119,12 +119,13 @@ and has no analytics, ads or tracking (privacy.html).
 
     audiobook,audiobooks,music,podcast,radio,family,kids,media server,offline,self-hosted,player,library
 
-## Screenshots (still to make)
+## Screenshots
 
 | Device | Size (portrait) | Note |
 |---|---|---|
-| iPhone 6.9" | 1320 × 2868 (or 1290 × 2796) | required; the smaller sizes are scaled from it |
-| iPad 13" | 2064 × 2752 (or 2048 × 2732) | required for Psalms for iPad |
+| iPhone 6.3" | 1206 × 2622 | the only size App Store Connect asks for this app; scaled from the 6.9" shots (1320 × 2868) |
+| iPad 13" | 2064 × 2752 | Psalms for iPad |
 
-Three to five each, from the demo server: home (continue listening), album with tracks, player on the lock screen, offline view, children's
-profile. Same screens in German and English.
+Six per language (German and English), from the demo server, kept in `Psalm-Store-Screenshots/` next to the project: home, album, player,
+music, a podcast's episodes (LibriVox Community Podcast) and the e-book reader (Gutenberg: Grimm's "Deutsche Märchen" in German, the King
+James Psalms in English). They are taken with the Linux build at the device's logical size and scale on a virtual screen.
