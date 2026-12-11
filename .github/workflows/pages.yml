@@ -51,7 +51,11 @@ jobs:
             exit 0
           fi
           echo "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --import
-          export GPG_KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')
+          # The secret may hold more than one key (ForgeIEC keeps its RPM key beside it): sign with the one for apt.
+          export GPG_KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{id=$5} /^uid/ && /APT/{print id; exit}')
+          [ -n "$GPG_KEY_ID" ] || GPG_KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')
+          # apt-ftparchive is in apt-utils, which the runner image does not have.
+          sudo apt-get install -y --no-install-recommends apt-utils
           mkdir debs
           for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit "$KEEP_RELEASES" --json tagName --jq '.[].tagName'); do
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.deb' --dir debs

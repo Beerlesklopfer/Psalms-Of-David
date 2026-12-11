@@ -9,8 +9,14 @@ dist=$PWD/dist
 rm -rf "$dist" && mkdir -p "$dist"
 arch=$(dpkg --print-architecture)
 
-(cd server && cargo build --release --locked && cargo deb --no-build --output "$dist/" \
-    && cargo generate-rpm -o "$dist/")
+# VERSION (CI: the tag or the app version) names the packages; without it they carry the version of server/Cargo.toml.
+deb_version=() rpm_version=()
+if [ -n "${VERSION:-}" ]; then
+  deb_version=(--deb-version "$VERSION-1")
+  rpm_version=(--set-metadata "version = \"$VERSION\"")
+fi
+(cd server && cargo build --release --locked && cargo deb --no-build --output "$dist/" "${deb_version[@]}" \
+    && cargo generate-rpm -o "$dist/" "${rpm_version[@]}")
 
 stage=$(mktemp -d) && trap 'rm -rf "$stage"' EXIT
 # Server tarball

@@ -113,8 +113,10 @@ jobs:
   # The Linux packages are built on Ubuntu 24.04, not ubuntu-latest: a binary needs the glibc it was built against or a newer one, and
   # 24.04 (glibc 2.39) is older than Debian 13 (2.41), where David runs; ubuntu-latest (26.04, glibc 2.43) made packages that do not start there.
   package-server:
-    needs: [server, audio]
+    needs: [server, audio, version]
     if: github.event_name == 'push'
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
