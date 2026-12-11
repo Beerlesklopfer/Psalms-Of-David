@@ -270,6 +270,34 @@ the device name in the app's UI as core functionality). So iOS and iPadOS give t
 field when the proposed name is generic (`isGenericDeviceName`: "iPhone", "iPad", "iPod touch") and asks the person for a name ("Anna's iPad"). Leave the
 variable `IOS_DEVICE_NAME_ENTITLEMENT` unset. A new request could go through Feedback Assistant (enhancement request), as Apple's answer suggests.
 
+## Demo server for the store reviews
+
+Apple and Google test the app before it is published, and the app does nothing without a David to connect to. For them a demo server runs at
+**`https://david-test-server.bernau.family:8484`**, on the family's mail server (Hetzner, Debian 13, arm64, `46.62.173.93`). Set up 2026-12-11.
+
+- **Installed from the apt archive** (section *apt archive* above), like any other machine: `apt install david-server`, unit `david`.
+- **Certificate:** Let's Encrypt for `david-test-server.bernau.family` (certbot, webroot through the host's nginx on port 80, vhost
+  `/etc/nginx/sites-available/60-david-test-server.bernau.family.conf`, which serves nothing but the ACME challenge). `/etc/david.toml` names it
+  (`tls_cert`, `tls_key`, `tls_host`) and puts the service user into `ssl-cert`; the deploy hook
+  `/etc/letsencrypt/renewal-hooks/deploy/10-ssl-group.sh` (the one from FAQ.md) keeps the key readable for that group after every renewal. The
+  original settings file is `/etc/david.toml.orig`.
+- **Firewall:** the Hetzner Cloud firewall `firewall-1` (project of bernau.family) lets TCP 8484 in from anywhere (rule "David demo server").
+- **Administrator:** `Admin`; the PIN lies on the server only, `/root/david-demo/admin-pin` (root, mode 600). A new one: `david users password --name Admin`.
+- **Content:** only public-domain and CC0 recordings, below `/var/lib/david/library` (`audiobooks/`, `music/`), sources in `LICENSES.txt` there:
+  LibriVox "Psalms" (English), LibriVox "Märchen" by Andersen (German, the first ten), Musopen Chopin "Ballades & Impromptus". All three are
+  released from age 0.
+- **Profile `Reviewer`** (role member, up to 10 devices) is the one the reviewers' devices are paired to.
+- **Pairing codes:** one-time addresses (`david://pair?...`) for `Reviewer`; the reviewers paste one into "Pairing address" on the connect screen.
+  They live in `/root/david-demo/review-codes.txt`; the review notes for App Store Connect ("App Review Information") and the Play Console ("App
+  access") are kept outside the repository, because they carry the codes. A review can take days, so the lifetime of the codes on this server is
+  14 days: `enrollment_code_ttl_s = 1209600`, set in the database (`sqlite3 /var/lib/david/david.db "update setting set value='1209600' where
+  key='enrollment_code_ttl_s'"`), because the administration pages allow at most 24 hours. Saving the *Values* tab of the settings there puts it back
+  into that range. **Before every submission:** check that unused codes are still valid (`select count(*), datetime(min(expires_at)/1000,
+  'unixepoch') from enrollment where used_at is null`) and make new ones if not (administration, *Pairing*, profile `Reviewer`); put the new
+  addresses into the review notes.
+- **Updates:** `apt upgrade` like any other machine; the paired review devices stay paired (the certificate is the Let's Encrypt one, checked by
+  name, not pinned).
+
 ## Windows
 
 - **David:** unzip `david-server-VERSION-windows-x64.zip`, open PowerShell **as administrator** in the folder and run `.\install-service.ps1 -MediaFolder D:\Audiobooks, D:\Music` (the folders are only given read access for the service; they are chosen per user afterwards in the administration). The service `DavidServer` runs as `NT AUTHORITY\LocalService`, stores its data in `C:\ProgramData\David` (`-DataDir` changes it) and starts with the computer. Without a certificate the administration listens on `127.0.0.1:8484` over plain HTTP, as on the other systems; remove the service with `david.exe uninstall`. Tried on Windows 11: the build, the start and the service (install, start, remove).
