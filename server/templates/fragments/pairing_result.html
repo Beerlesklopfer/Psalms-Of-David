@@ -1,7 +1,7 @@
 {# SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
    SPDX-License-Identifier: AGPL-3.0-or-later -#}<section class="card pairing-result">
   <h3>{{ t("pairing.result") }}</h3>
-  <p>{{ t("pairing.for") }} <strong>{{ user_name }}</strong>, {{ t("pairing.valid") }}: {{ minutes }}</p>
+  <p>{{ t("pairing.for") }} <strong>{{ user_name }}</strong>, {{ t("pairing.valid") }} {% if minutes >= 2880 %}{{ minutes // 1440 }} {{ t("unit.days") }}{% elif minutes >= 120 %}{{ minutes // 60 }} {{ t("unit.hours") }}{% else %}{{ minutes }} {{ t("unit.minutes") }}{% endif %}</p>
   <div class="qr" role="img" aria-label="{{ t('pairing.result') }}">{{ qr }}</div>
   <p>{{ t("pairing.text") }}:</p>
   <p><code>{{ uri }}</code></p>

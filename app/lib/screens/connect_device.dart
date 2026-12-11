@@ -13,6 +13,16 @@ import '../server/device_pairing.dart';
 
 /// "Connect another device" in the settings: how many devices the profile has and the button for the QR code. Only a parent sees it
 /// (the server answers a child or a guest with `403`, and then nothing is shown), and only with a server.
+
+/// The time a pairing code has left: 14:59 for minutes, 5:59:59 for hours, 13 d 23:59 for days
+/// (a server may keep codes up to 30 days, for the review of an app store).
+String formatCodeLeft(Duration d) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  if (d.inDays > 0) return '${d.inDays} d ${two(d.inHours % 24)}:${two(d.inMinutes % 60)}';
+  if (d.inHours > 0) return '${d.inHours}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
+  return '${d.inMinutes}:${two(d.inSeconds % 60)}';
+}
+
 class ConnectDeviceCard extends StatefulWidget {
   const ConnectDeviceCard({super.key, required this.api, required this.credentials});
 
@@ -176,7 +186,7 @@ class _ConnectDeviceDialogState extends State<ConnectDeviceDialog> {
     }
   }
 
-  String _mmss(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+  String _mmss(Duration d) => formatCodeLeft(d);
 
   @override
   Widget build(BuildContext context) {

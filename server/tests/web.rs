@@ -559,6 +559,15 @@ async fn every_setting_is_a_line_edit_and_one_save_decides_them() {
     }
     assert_eq!(a.store.setting("pin_backoff_s").await.unwrap().as_deref(), Some("3"));
     assert_eq!(a.store.setting("enrollment_code_ttl_s").await.unwrap().as_deref(), Some("600"));
+    // A pairing code may live up to 30 days (the review of an app store), not longer.
+    let r = send(&a, post("/admin/rpc/settings.save", &form(&[("enrollment_code_ttl_s", "20160")]), &o)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(a.store.setting("enrollment_code_ttl_s").await.unwrap().as_deref(), Some("1209600"), "14 days");
+    let r = send(&a, post("/admin/rpc/settings.save", &form(&[("enrollment_code_ttl_s", "43201")]), &o)).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(a.store.setting("enrollment_code_ttl_s").await.unwrap().as_deref(), Some("1209600"));
+    let r = send(&a, post("/admin/rpc/settings.save", &form(&[("enrollment_code_ttl_s", "10")]), &o)).await;
+    assert_eq!(r.status, StatusCode::OK);
 
     // Roles: devices and days; a session that is not whole days stays when its shown number is left alone.
     let guest_before = a.store.role_policies().await.unwrap().into_iter().find(|p| p.role == "guest").unwrap();
@@ -2119,12 +2128,17 @@ async fn the_pairing_page_has_a_window_for_new_codes_and_a_tidy_device_list() {
     let r = send(&a, post("/admin/rpc/pairing.create", &form(&[("id", &anna.to_string()), ("address", "192.168.1.5:8484")]), &ho)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert!(r.body.contains("class=\"card pairing-result\"") && r.body.contains("<svg") && r.body.contains("david:&#x2f;&#x2f;pair"));
+    assert!(r.body.contains("valid for 15 min"), "the default lifetime in minutes: {}", r.body);
     assert!(r.body.contains("id=\"pair-foot\"") && r.body.contains("hx-swap-oob") && r.body.contains(">Close</a>"), "the window gets a Close button");
     // Without JavaScript the page answers with the code in place and no window parts.
     let plain = send(&a, post("/admin/rpc/pairing.create", &form(&[("id", &anna.to_string()), ("address", "192.168.1.5:8484")]), &Opts { cookie: Some(&cookie), csrf_header: Some(&csrf), ..Default::default() })).await;
     assert!(plain.body.contains("pairing-result") && !plain.body.contains("hx-swap-oob"));
     let de = send(&a, get("/admin/pairing", &Opts { cookie: Some(&cookie), lang: Some("de"), ..Default::default() })).await.body;
     assert!(de.contains("<h1>Gerät koppeln</h1>") && de.contains("Zuletzt gesehen") && de.contains("Code erzeugen"));
+    // A code for a store review lives for days, and says so in days.
+    a.store.save_settings(&[("enrollment_code_ttl_s".to_owned(), "1209600".to_owned())]).await.unwrap();
+    let r = send(&a, post("/admin/rpc/pairing.create", &form(&[("id", &anna.to_string()), ("address", "192.168.1.5:8484")]), &ho)).await;
+    assert!(r.body.contains("valid for 14 d"), "{}", r.body);
 }
 
 /// A multipart request with text fields and, optionally, a picture in the field `cover`.

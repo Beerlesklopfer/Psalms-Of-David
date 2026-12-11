@@ -111,7 +111,7 @@ To prepare:
       certificate authority) and **only free content** (public domain audiobooks, Creative Commons music, own recordings).
 - [ ] A **member profile** (not an administrator) for the reviewer.
 - [ ] **Long-lived pairing codes**: a code is valid 15 minutes and works once (`enrollment_code_ttl_s`, default 900). For the review set the setting to
-      something like 14 days, make **five codes** (the admin page "Pairing" shows them as open codes), and put them in the notes. Set the value back
+      something like 14 days (Settings, *Values*: 20160 min; up to 30 days are allowed), make **five codes** (the admin page "Pairing" shows them as open codes), and put them in the notes. Set the value back
       afterwards. Check that the codes were not used by your own tests.
 - [ ] Keep the demo server running until the review is finished and for later updates.
 

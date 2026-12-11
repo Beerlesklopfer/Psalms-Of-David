@@ -1816,7 +1816,8 @@ const SETTING_RULES: [(&str, i64, i64, i64); 14] = [
     ("min_free_gb", 0, 100_000, 1),
     // key, smallest, largest, factor to the stored unit
     ("pin_backoff_s", 1, 3600, 1),
-    ("enrollment_code_ttl_s", 1, 1440, 60),
+    // Up to 30 days: a code for the review of an app store has to outlast the review (docs/releasing.md).
+    ("enrollment_code_ttl_s", 1, 43_200, 60),
     ("device_inactive_days", 1, 3650, 1),
     ("guest_expire_days", 1, 365, 1),
     ("inbox_keep_days", 1, 3650, 1),
@@ -2670,7 +2671,8 @@ pub async fn pairing_create(State(state): State<AppState>, s: AdminSession, Form
             other => Failure::from(other),
         })?;
         let uri = crate::pairing::pairing_uri(&state.store.server_id().await?, address, &enrollment.code, state.fingerprint.as_deref(), state.ca_host.is_some());
-        let minutes = ((enrollment.expires_at - now_ms()) / 60_000).max(1);
+        // Rounded up: a code of 15 minutes or 14 days is shown as that, not one less.
+        let minutes = ((enrollment.expires_at - now_ms() + 59_999) / 60_000).max(1);
         Ok(state.ui.pairing_result_fragment(view(&s), &enrollment.user_name, &uri, minutes, s.htmx)?)
     }
     .await;

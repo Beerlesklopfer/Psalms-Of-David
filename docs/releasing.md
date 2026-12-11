@@ -290,9 +290,8 @@ Apple and Google test the app before it is published, and the app does nothing w
 - **Pairing codes:** one-time addresses (`david://pair?...`) for `Reviewer`; the reviewers paste one into "Pairing address" on the connect screen.
   They live in `/root/david-demo/review-codes.txt`; the review notes for App Store Connect ("App Review Information") and the Play Console ("App
   access") are kept outside the repository, because they carry the codes. A review can take days, so the lifetime of the codes on this server is
-  14 days: `enrollment_code_ttl_s = 1209600`, set in the database (`sqlite3 /var/lib/david/david.db "update setting set value='1209600' where
-  key='enrollment_code_ttl_s'"`), because the administration pages allow at most 24 hours. Saving the *Values* tab of the settings there puts it back
-  into that range. **Before every submission:** check that unused codes are still valid (`select count(*), datetime(min(expires_at)/1000,
+  14 days: Settings, *Values*, "A pairing code is valid for" 20160 min (the pages allow up to 30 days; the pairing page then says "valid for
+  14 d"). **Before every submission:** check that unused codes are still valid (`select count(*), datetime(min(expires_at)/1000,
   'unixepoch') from enrollment where used_at is null`) and make new ones if not (administration, *Pairing*, profile `Reviewer`); put the new
   addresses into the review notes.
 - **Updates:** `apt upgrade` like any other machine; the paired review devices stay paired (the certificate is the Let's Encrypt one, checked by
