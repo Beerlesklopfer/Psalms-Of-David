@@ -6,12 +6,23 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// The release key comes from android/key.properties (storeFile, storePassword, keyAlias,
-// keyPassword), which is never committed: CI writes it from its secrets. Without it the build is
-// signed with the debug key, good enough to try the app on a phone but not to publish it.
+// The release key comes from the environment (CI: ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD,
+// ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, from its secrets) or else from android/key.properties
+// (storeFile, storePassword, keyAlias, keyPassword), which is never committed. The environment takes
+// the values as they are, so a password with $, \ or # needs no escaping; a line break at the end (a
+// secret set from a file or with echo) is dropped. Without either the build is signed with the debug
+// key, good enough to try the app on a phone but not to publish it.
 val keyProperties = Properties().apply {
     val file = rootProject.file("key.properties")
     if (file.exists()) file.inputStream().use { load(it) }
+    mapOf(
+        "storeFile" to "ANDROID_KEYSTORE_FILE",
+        "storePassword" to "ANDROID_KEYSTORE_PASSWORD",
+        "keyAlias" to "ANDROID_KEY_ALIAS",
+        "keyPassword" to "ANDROID_KEY_PASSWORD",
+    ).forEach { (key, env) ->
+        System.getenv(env)?.trimEnd('\n', '\r')?.takeIf { it.isNotEmpty() }?.let { setProperty(key, it) }
+    }
 }
 
 android {

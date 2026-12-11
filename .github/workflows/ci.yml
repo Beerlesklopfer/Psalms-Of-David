@@ -376,6 +376,10 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      # Gradle reads these itself (android/app/build.gradle.kts); they never pass through a shell or a file.
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@v4
@@ -386,13 +390,26 @@ jobs:
       - name: Release key (only if the secrets exist)
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/release.keystore
-            cat > android/key.properties <<EOF
-          storeFile=release.keystore
-          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
-          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
-          EOF
+            # The keystore may be stored with line breaks (base64 -w 76); -i ignores them.
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d -i > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            # Check the key before the long build: a wrong password or alias fails here in seconds, with the reason.
+            store_pw=$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n')
+            key_pw=$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n')
+            alias=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')
+            if ! STORE_PW="$store_pw" keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env STORE_PW >/dev/null 2>&1; then
+              echo "::error::ANDROID_KEYSTORE_PASSWORD does not open the keystore of ANDROID_KEYSTORE_BASE64 (wrong password, or the secret holds another keystore)."
+              exit 1
+            fi
+            if ! STORE_PW="$store_pw" keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env STORE_PW -alias "$alias" >/dev/null 2>&1; then
+              echo "::error::The keystore has no key with the alias of ANDROID_KEY_ALIAS. It has: $(STORE_PW="$store_pw" keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env STORE_PW 2>/dev/null | grep -i -E 'PrivateKeyEntry' | cut -d, -f1 | tr '\n' ' ')"
+              exit 1
+            fi
+            # The key password: a PKCS12 keystore (the default of keytool) has the same password for the key as for the store.
+            if ! STORE_PW="$store_pw" KEY_PW="$key_pw" keytool -certreq -keystore "$RUNNER_TEMP/release.keystore" -storepass:env STORE_PW -alias "$alias" -keypass:env KEY_PW -file /dev/null >/dev/null 2>&1; then
+              echo "::error::ANDROID_KEY_PASSWORD does not open the key '$alias' (for a PKCS12 keystore it is the same as the keystore password)."
+              exit 1
+            fi
             echo "Signing with the release key."
           else
             echo "::warning::No Android release key: the APK is signed with the debug key."
