@@ -808,6 +808,22 @@ async fn a_track_heard_to_the_end_counts_once_per_pass_and_the_book_counts_as_of
     assert_eq!((d["parts"][0]["plays"].as_i64(), d["plays"].as_i64()), (Some(2), Some(1)), "track 2 was heard once");
 }
 
+#[tokio::test]
+async fn track_ends_sent_later_count_each_with_the_day_they_were_heard() {
+    let a = api().await;
+    let me = pair(&a, a.admin, 1).await;
+    let (book, t1, t2) = two_track_book(&a).await;
+    // The device was offline: it sends the end of both tracks and then where the listening is, each with the time it happened.
+    let heard = 1_790_000_000_000_i64;
+    for (track, pos, finished, at) in [(t1, 240_000, true, heard), (t2, 240_000, true, heard + 240_000), (t2, 5_000, false, heard + 250_000)] {
+        let body = json!({ "item_id": book, "part_id": track, "position_ms": pos, "finished": finished, "at": at });
+        assert_eq!(call(&a, "PUT", "/api/v1/progress", Some(&me), Some(body), None).await.status, StatusCode::NO_CONTENT);
+    }
+    let d = call(&a, "GET", &format!("/api/v1/items/{book}"), Some(&me), None, None).await.json();
+    assert_eq!((d["parts"][0]["plays"].as_i64(), d["parts"][1]["plays"].as_i64(), d["plays"].as_i64()), (Some(1), Some(1), Some(1)));
+    assert_eq!((d["parts"][0]["last_played_at"].as_i64(), d["parts"][1]["last_played_at"].as_i64()), (Some(heard), Some(heard + 240_000)));
+}
+
 /// A book of two tracks of four minutes each. Returns (book id, first track id, second track id).
 async fn two_track_book(a: &Api) -> (i64, i64, i64) {
     let b = book("Author", "Two", &[2]);

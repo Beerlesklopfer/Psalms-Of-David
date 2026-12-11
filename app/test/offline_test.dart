@@ -186,6 +186,21 @@ void main() {
       expect(box.entries[2].data['position_ms'], 3000, reason: 'an older report does not replace a newer one');
     });
 
+    test('every track heard to its end offline is kept and sent, the newest position after them', () async {
+      final box = Outbox.memory()
+        ..addProgress(item: 6, part: 61, positionMs: 1000, finished: false, at: 10)
+        ..addProgress(item: 6, part: 61, positionMs: 240000, finished: true, at: 20)
+        ..addProgress(item: 6, part: 62, positionMs: 180000, finished: true, at: 30)
+        ..addProgress(item: 6, part: 63, positionMs: 5000, finished: false, at: 40);
+      // The position before the first end is replaced by it; both ends stay, and the newest position comes last.
+      expect([for (final e in box.entries) (e.kind, e.data['part'])],
+          [(OutboxChange.trackEnd, 61), (OutboxChange.trackEnd, 62), (OutboxChange.progress, 63)]);
+      final api = FakeOutboxApi();
+      final r = await box.replay(api);
+      expect(api.calls, ['progress 6/61 240000 true @20', 'progress 6/62 180000 true @30', 'progress 6/63 5000 false @40']);
+      expect((r.sent, r.complete, box.length), (3, true, 0));
+    });
+
     test('the replay sends in order, drops what the server refuses and tells it, and goes on', () async {
       final box = Outbox.memory()
         ..addLabels('book', 1, add: ['A'], title: 'Eins')

@@ -16,7 +16,7 @@ use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use serde::Serialize;
 
 use crate::error::Result;
-use crate::store::{now_ms, Store, VISIBLE};
+use crate::store::{Store, VISIBLE};
 
 /// How close to the end a report must be for the track to count as heard to the end.
 pub const END_MARGIN_MS: i64 = 3_000;
@@ -48,7 +48,8 @@ impl Store {
     /// True if this report counted a play.
     /// `finished` is the app's word that the track played to its end (the player reached the end of the file): it counts although the report is
     /// more than `END_MARGIN_MS` before the length in the tags (variable bit rate files are often off by seconds), if the position is in the last fifth.
-    pub async fn note_part_progress(&self, profile_id: i64, track_id: i64, position_ms: i64, duration_ms: i64, finished: bool) -> Result<bool> {
+    /// `at` is when it was heard (Unix ms): a report that the device sends later (it had no connection) keeps the day of the listening.
+    pub async fn note_part_progress(&self, profile_id: i64, track_id: i64, position_ms: i64, duration_ms: i64, finished: bool, at: i64) -> Result<bool> {
         let run = |sql: &'static str, values: Vec<sea_orm::Value>| Statement::from_sql_and_values(DbBackend::Sqlite, sql, values);
         if duration_ms > 0 && (position_ms + END_MARGIN_MS >= duration_ms || (finished && position_ms * 5 >= duration_ms * 4)) {
             self.db.writer.execute_raw(run("INSERT OR IGNORE INTO track_play (profile_id, track_id) VALUES (?, ?)", vec![profile_id.into(), track_id.into()])).await?;
@@ -57,7 +58,7 @@ impl Store {
                 .writer
                 .execute_raw(run(
                     "UPDATE track_play SET plays = plays + 1, last_played_at = ?, armed = 0 WHERE profile_id = ? AND track_id = ? AND armed = 1",
-                    vec![now_ms().into(), profile_id.into(), track_id.into()],
+                    vec![at.into(), profile_id.into(), track_id.into()],
                 ))
                 .await?;
             return Ok(counted.rows_affected() > 0);

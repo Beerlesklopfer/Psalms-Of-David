@@ -25,6 +25,10 @@ class OutboxChange {
   /// Where the listening to a podcast episode is (`id`, `position_ms`, `finished`, `at`, `title`).
   static const episode = 'episode';
 
+  /// A track of a book heard to its end (`item`, `part`, `position_ms`, `at`). Every end is kept and sent: the server counts the plays
+  /// from them (the check marks), so a later position of the same book must not replace it.
+  static const trackEnd = 'track_end';
+
   /// The order in which the changes were made; they are sent in this order.
   final int seq;
   final String kind;
@@ -207,10 +211,17 @@ class Outbox {
     _replace('hide_author:${_fold(name)}:$kind', OutboxChange.hideAuthor, {'name': name, 'kind': kind, 'hidden': hidden, 'title': name}, at ?? DateTime.now().millisecondsSinceEpoch);
   }
 
-  /// Where the listening to a book is: only the newest position of a book is kept.
+  /// Where the listening to a book is: only the newest position of a book is kept. The end of a track is kept apart, each one
+  /// ([OutboxChange.trackEnd]): it also tells where the listening is, so it takes the place of an older position.
   void addProgress({required int item, required int part, required int positionMs, required bool finished, int? at}) {
     final when = at ?? DateTime.now().millisecondsSinceEpoch;
     final old = _find('progress:$item');
+    if (finished) {
+      if (old != null && old.at <= when) _entries.remove(old);
+      _entries.add(OutboxChange(seq: _seq++, kind: OutboxChange.trackEnd, data: {'item': item, 'part': part, 'position_ms': positionMs, 'at': when}, at: when));
+      _save();
+      return;
+    }
     if (old != null && old.at > when) return;
     _replace('progress:$item', OutboxChange.progress, {'item': item, 'part': part, 'position_ms': positionMs, 'finished': finished, 'at': when}, when);
   }
@@ -252,6 +263,7 @@ class Outbox {
       OutboxChange.hideBook => api.hideBook(d['id'] as int, d['hidden'] == true),
       OutboxChange.hideAuthor => api.hideAuthor(d['name'] as String, (d['kind'] as String?) ?? '', d['hidden'] == true),
       OutboxChange.progress => api.progress(item: d['item'] as int, part: d['part'] as int, positionMs: d['position_ms'] as int, finished: d['finished'] == true, at: d['at'] as int),
+      OutboxChange.trackEnd => api.progress(item: d['item'] as int, part: d['part'] as int, positionMs: d['position_ms'] as int, finished: true, at: d['at'] as int),
       OutboxChange.episode => api.episodeState(id: d['id'] as int, positionMs: d['position_ms'] as int, finished: d['finished'] == true, at: d['at'] as int),
       _ => Future.value(),
     };

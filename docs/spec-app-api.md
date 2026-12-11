@@ -140,6 +140,7 @@ succeeds (or the switch goes off, or the person taps "Send changes now"); then t
 | a book hidden or shown | the state | the last state wins | `POST /me/hidden` (sets the state) |
 | an author hidden or shown | the state | the last state wins | `POST /me/hidden` |
 | where the listening to a book is | item, part, position, finished, time | only the newest of a book | `PUT /progress` with `at` |
+| a track of a book heard to its end | item, part, position, time | every one (the server counts the plays, the check marks, from them; it takes the place of an older position of the book) | `PUT /progress` with `finished` and `at` |
 | where the listening to a podcast episode is | episode, position, finished, time | only the newest of an episode | `PUT /episodes/{id}/state` with `at` |
 
 - A label **delta** (not the whole list) is sent, so two devices that change the labels of the same book at the same time do not overwrite each

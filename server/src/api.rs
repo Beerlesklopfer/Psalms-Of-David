@@ -1087,7 +1087,8 @@ async fn put_progress(State(s): State<ApiState>, d: Device, Json(req): Json<Prog
         return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "invalid_progress"));
     };
     // The statistics: a part that reached its end counts once per pass (see plays.rs).
-    s.store.note_part_progress(d.user_id, part.id, req.position_ms, part.duration_ms, req.finished).await?;
+    let at = req.at.map_or_else(now_ms, |at| at.clamp(1, now_ms()));
+    s.store.note_part_progress(d.user_id, part.id, req.position_ms, part.duration_ms, req.finished, at).await?;
     s.store
         .save_progress(ProgressUpdate {
             profile_id: d.user_id,
@@ -1095,7 +1096,7 @@ async fn put_progress(State(s): State<ApiState>, d: Device, Json(req): Json<Prog
             track_id: req.part_id,
             position_ms: req.position_ms,
             finished: req.finished,
-            updated_at: req.at.map_or_else(now_ms, |at| at.clamp(1, now_ms())),
+            updated_at: at,
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
