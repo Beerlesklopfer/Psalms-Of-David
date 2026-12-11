@@ -6,7 +6,7 @@ iPhone/iPad und macOS.
 - **David** ist der Server (Bibliothek, Profile, Hörfortschritt, Verwaltung im Browser).
 - **Psalms** ist die App (Programm- und Paketname `psalm`). Zusammen sind sie das Paar aus dem Namen: David und seine Psalmen.
 
-**Website:** <https://beerlesklopfer.github.io/Psalms-Of-David/> (Download, Datenschutz, Support, Bilder der App).
+**Website:** <https://psalms.bernau.family/> (Download, Datenschutz, Support, Bilder der App).
 
 ![Psalms: Startseite mit Weiterhören und Neu](site/screenshot-home-de.png)
 

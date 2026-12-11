@@ -11,7 +11,7 @@ const appVersion = '1.0.0';
 const manufacturerName = 'Jörg Bernau';
 
 /// The website of the product (privacy policy, support, downloads) and the email address of the manufacturer (the contact for everything but security reports).
-const manufacturerWebsite = 'https://beerlesklopfer.github.io/Psalms-Of-David/';
+const manufacturerWebsite = 'https://psalms.bernau.family/';
 const manufacturerEmail = 'Joerg@bernau.family';
 
 /// Where to report a vulnerability (also the single point of contact for users).

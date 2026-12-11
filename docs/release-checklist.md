@@ -30,9 +30,9 @@ The name under the icon on the phone is "Psalms" (set in the app).
 | Subtitle | `Hörbücher, Musik, Podcasts` (26) | `Audiobooks, music, podcasts` (27) |
 | Promotional text | `Der Player für den eigenen Familienserver David: Hörbücher, Musik, Podcasts und Radio, mit Profilen und Altersgrenzen für Kinder.` | `The player for your family's own David server: audiobooks, music, podcasts and radio, with profiles and age limits for children.` |
 | Keywords | `Hörbuch,Musik,Podcast,Radio,Familie,Kinder,Predigt,Bibel,Server,Mediathek,Offline` | `audiobook,music,podcast,radio,family,kids,sermon,bible,server,library,offline` |
-| Support URL | `https://beerlesklopfer.github.io/Psalms-Of-David/support.html` | same |
-| Marketing URL (optional) | `https://beerlesklopfer.github.io/Psalms-Of-David/` | same |
-| Privacy policy URL | `https://beerlesklopfer.github.io/Psalms-Of-David/privacy.html` | same |
+| Support URL | `https://psalms.bernau.family/support.html` | same |
+| Marketing URL (optional) | `https://psalms.bernau.family/` | same |
+| Privacy policy URL | `https://psalms.bernau.family/privacy.html` | same |
 | Copyright | `2026 Jörg Bernau` | same |
 | Category | Music (secondary: Lifestyle or Education) | same |
 
@@ -50,7 +50,7 @@ The name under the icon on the phone is "Psalms" (set in the app).
 > • Koppeln per QR-Code mit der Kamera oder per Adresse, ohne Konto bei einem Dienst
 > • Kein Tracking, keine Werbung, keine Analyse: Die App spricht nur mit deinem Server
 >
-> Mehr unter beerlesklopfer.github.io/Psalms-Of-David
+> Mehr unter psalms.bernau.family
 
 **Description (English):**
 
@@ -66,7 +66,7 @@ The name under the icon on the phone is "Psalms" (set in the app).
 > • Pair with the camera by QR code or by address, no account with a service
 > • No tracking, no ads, no analytics: the app talks only to your server
 >
-> More at beerlesklopfer.github.io/Psalms-Of-David
+> More at psalms.bernau.family
 
 **What's new (1.0):** "Erste Version." / "First version."
 

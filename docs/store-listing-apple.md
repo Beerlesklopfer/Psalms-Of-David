@@ -21,9 +21,9 @@ plainly that the app needs a David server, as the review notes do (guideline 2.1
 | Age rating | 4+ (no objectionable content of its own; what plays comes from the family's server) | 4+ |
 | Price | Free, no in-app purchases | Free |
 | Copyright | 2026 Jörg Bernau | 2026 Jörg Bernau |
-| Support URL | https://beerlesklopfer.github.io/Psalms-Of-David/support.html | same |
-| Marketing URL | https://beerlesklopfer.github.io/Psalms-Of-David/ | same |
-| Privacy policy URL | https://beerlesklopfer.github.io/Psalms-Of-David/privacy.html | same |
+| Support URL | https://psalms.bernau.family/support.html | same |
+| Marketing URL | https://psalms.bernau.family/ | same |
+| Privacy policy URL | https://psalms.bernau.family/privacy.html | same |
 | App privacy ("nutrition label") | Data Not Collected | Data Not Collected |
 
 App names are unique in the App Store. If "Psalms" is taken, the name reserved when the app record was made in App Store Connect stays; then

@@ -36,7 +36,7 @@ Nothing is signed unless the secrets exist; the build then still works and says 
 - **Checksums and packages**: secret `DAVID_REPO_GPG_PRIVATE_KEY` (`gpg --armor --export-secret-keys <id>`, ideally a
   signing sub-key), and `DAVID_REPO_GPG_PASSPHRASE` if the key has a passphrase. The release gets `SHA256SUMS.asc`; users check with `gpg --verify SHA256SUMS.asc SHA256SUMS`
   and `sha256sum -c SHA256SUMS`. Signing the `.rpm` itself (`rpmsign`) is not set up.
-- **apt archive**: the same key signs the apt archive on GitHub Pages (`https://beerlesklopfer.github.io/Psalms-Of-David/apt`,
+- **apt archive**: the same key signs the apt archive on GitHub Pages (`https://psalms.bernau.family/apt`,
   suite `stable`, component `main`, amd64 and arm64). The workflow `pages` makes it anew from the `.deb` files of the three newest
   releases (`scripts/apt-archive.sh`), after every successful run of `ci` for a version tag, when `site/` changes, and by hand;
   pre-releases are left out. Without the secret the site goes up without the archive. Set the key once from its exported file (as for ElageR):
@@ -44,8 +44,8 @@ Nothing is signed unless the secrets exist; the build then still works and says 
   `DAVID_REPO_GPG_PASSPHRASE`). A machine uses it with:
 
   ```sh
-  sudo curl -fsSLo /etc/apt/keyrings/david-archive-keyring.gpg https://beerlesklopfer.github.io/Psalms-Of-David/apt/david-archive-keyring.gpg
-  printf 'Types: deb\nURIs: https://beerlesklopfer.github.io/Psalms-Of-David/apt\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/david-archive-keyring.gpg\n' \
+  sudo curl -fsSLo /etc/apt/keyrings/david-archive-keyring.gpg https://psalms.bernau.family/apt/david-archive-keyring.gpg
+  printf 'Types: deb\nURIs: https://psalms.bernau.family/apt\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/david-archive-keyring.gpg\n' \
     | sudo tee /etc/apt/sources.list.d/david.sources
   sudo apt update && sudo apt install david-server     # the server; psalm is the app for the desktop
   ```

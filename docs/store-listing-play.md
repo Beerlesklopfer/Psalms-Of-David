@@ -18,8 +18,8 @@ content of its own (reviews of "the app is empty" otherwise).
 | Category | Music & Audio |
 | Tags | Audiobooks, Music player, Podcasts (the console offers a fixed list; pick the nearest) |
 | Email | blacksmith@forgeiec.io |
-| Website | https://beerlesklopfer.github.io/Psalms-Of-David/ |
-| Privacy policy | https://beerlesklopfer.github.io/Psalms-Of-David/privacy.html |
+| Website | https://psalms.bernau.family/ |
+| Privacy policy | https://psalms.bernau.family/privacy.html |
 | Developer name shown | ForgeIEC – Jörg Bernau (once the Gewerbeanmeldung is done; until then Jörg Bernau) |
 
 ## Deutsch (de-DE, Standardsprache)
