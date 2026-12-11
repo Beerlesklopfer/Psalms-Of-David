@@ -397,6 +397,11 @@ jobs:
           fi
       - run: flutter pub get
       - run: flutter build apk --release --split-per-abi --build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER"
+      # The App Bundle for Google Play (it takes no APK), only with the release key: Play keeps the upload key of the first upload.
+      # Its version code is the number of the run, so every upload is higher than the one before.
+      - name: App Bundle for Google Play (only with the release key)
+        if: env.KEYSTORE_BASE64 != ''
+        run: flutter build appbundle --release --build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER"
       - name: Name the files
         run: |
           mkdir -p ../dist
@@ -404,6 +409,9 @@ jobs:
             abi=$(basename "$f" -release.apk); abi=${abi#app-}
             cp "$f" "../dist/psalm-$VERSION-android-$abi.apk"
           done
+          if [ -f build/app/outputs/bundle/release/app-release.aab ]; then
+            cp build/app/outputs/bundle/release/app-release.aab "../dist/psalm-$VERSION-android.aab"
+          fi
           ls -l ../dist
       - uses: actions/upload-artifact@v4
         with: { name: packages-android, path: dist/*, retention-days: 14 }
