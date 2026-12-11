@@ -282,7 +282,10 @@ Apple and Google test the app before it is published, and the app does nothing w
   `/etc/letsencrypt/renewal-hooks/deploy/10-ssl-group.sh` (the one from FAQ.md) keeps the key readable for that group after every renewal. The
   original settings file is `/etc/david.toml.orig`.
 - **Firewall:** the Hetzner Cloud firewall `firewall-1` (project of bernau.family) lets TCP 8484 in from anywhere (rule "David demo server").
-- **Administrator:** `Admin`; the PIN lies on the server only, `/root/david-demo/admin-pin` (root, mode 600). A new one: `david users password --name Admin`.
+- **Administrator:** the administration pages are at `https://david-test-server.bernau.family:8484/admin/login` (the address without a path shows
+  only a short start page). Inside the family network the name resolves only because the PDC's Samba DNS, which holds the zone `bernau.family`
+  itself, has the records `david-test-server` (A) and `psalms` (CNAME) as well; a new public name under `bernau.family` needs the same there.
+  User `Admin`; the PIN lies on the server only, `/root/david-demo/admin-pin` (root, mode 600). A new one: `david users password --name Admin`.
 - **Content:** only public-domain and CC0 recordings, below `/var/lib/david/library` (`audiobooks/`, `music/`), sources in `LICENSES.txt` there:
   LibriVox "Psalms" (English), LibriVox "Märchen" by Andersen (German, the first ten), Musopen Chopin "Ballades & Impromptus". All three are
   released from age 0.
