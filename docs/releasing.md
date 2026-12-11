@@ -33,9 +33,24 @@ Nothing is signed unless the secrets exist; the build then still works and says 
   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. CI writes `android/key.properties` (ignored by git) from them;
   `android/app/build.gradle.kts` uses it when it exists and the debug key otherwise. An app signed with the
   debug key can be installed on a phone to try it, but an update needs the same key.
-- **Checksums and packages**: secret `GPG_PRIVATE_KEY` (`gpg --armor --export-secret-keys <id>`, ideally a
-  signing sub-key). The release gets `SHA256SUMS.asc`; users check with `gpg --verify SHA256SUMS.asc SHA256SUMS`
-  and `sha256sum -c SHA256SUMS`. Signing the `.rpm` itself (`rpmsign`) and a signed apt repository are not set up.
+- **Checksums and packages**: secret `DAVID_REPO_GPG_PRIVATE_KEY` (`gpg --armor --export-secret-keys <id>`, ideally a
+  signing sub-key), and `DAVID_REPO_GPG_PASSPHRASE` if the key has a passphrase. The release gets `SHA256SUMS.asc`; users check with `gpg --verify SHA256SUMS.asc SHA256SUMS`
+  and `sha256sum -c SHA256SUMS`. Signing the `.rpm` itself (`rpmsign`) is not set up.
+- **apt archive**: the same key signs the apt archive on GitHub Pages (`https://beerlesklopfer.github.io/Psalms-Of-David/apt`,
+  suite `stable`, component `main`, amd64 and arm64). The workflow `pages` makes it anew from the `.deb` files of the three newest
+  releases (`scripts/apt-archive.sh`), after every successful run of `ci` for a version tag, when `site/` changes, and by hand;
+  pre-releases are left out. Without the secret the site goes up without the archive. Set the key once from its exported file (as for ElageR):
+  `cat <key file> | gh secret set DAVID_REPO_GPG_PRIVATE_KEY -R Beerlesklopfer/Psalms-Of-David` (and the passphrase, if any, as
+  `DAVID_REPO_GPG_PASSPHRASE`). A machine uses it with:
+
+  ```sh
+  sudo curl -fsSLo /etc/apt/keyrings/david-archive-keyring.gpg https://beerlesklopfer.github.io/Psalms-Of-David/apt/david-archive-keyring.gpg
+  printf 'Types: deb\nURIs: https://beerlesklopfer.github.io/Psalms-Of-David/apt\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/david-archive-keyring.gpg\n' \
+    | sudo tee /etc/apt/sources.list.d/david.sources
+  sudo apt update && sudo apt install david-server     # the server; psalm is the app for the desktop
+  ```
+
+  A new key (lost or expired) means every machine fetches the keyring file again.
 - **iOS** (iPhone and iPad): see the next section. Windows and macOS builds are not part of this workflow.
 
 Not verified here: the workflow has not run on GitHub; the Linux client packages need `nfpm` (downloaded in

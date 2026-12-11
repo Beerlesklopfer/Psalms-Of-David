@@ -9,6 +9,8 @@ cd "$(dirname "$0")/../dist"
 rm -f SHA256SUMS SHA256SUMS.asc
 sha256sum $(ls | grep -v '^SHA256SUMS') > SHA256SUMS
 if [ -n "${GPG_KEY_ID:-}" ]; then
-    gpg --batch --yes --armor --local-user "$GPG_KEY_ID" --detach-sign SHA256SUMS
+    sign=(--batch --yes --armor --local-user "$GPG_KEY_ID")
+    [ -z "${GPG_PASSPHRASE:-}" ] || sign+=(--pinentry-mode loopback --passphrase "$GPG_PASSPHRASE")
+    gpg "${sign[@]}" --detach-sign SHA256SUMS
 fi
 ls -l

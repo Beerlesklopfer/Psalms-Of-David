@@ -8,7 +8,7 @@
 #   - Psalms for iPhone and Psalms for iPad: two apps (two bundle ids), built on macOS runners; signed .ipa and the upload to
 #     TestFlight only if the iOS secrets exist (see docs/releasing.md), otherwise only a build without signing as a check.
 # A tag v1.2.3 also makes a release with all of them, their SHA256SUMS and, if a signing key is set
-# up (secret GPG_PRIVATE_KEY), a signature of the sums.
+# up (secret DAVID_REPO_GPG_PRIVATE_KEY), a signature of the sums.
 # Android signing: set the secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD; without them the APK is signed with the debug key
 # (fine to try on a phone, not to publish).
@@ -609,7 +609,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     env:
-      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      GPG_PRIVATE_KEY: ${{ secrets.DAVID_REPO_GPG_PRIVATE_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.DAVID_REPO_GPG_PASSPHRASE }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -617,10 +618,10 @@ jobs:
       - name: Import the signing key (only if the secret exists)
         run: |
           if [ -n "$GPG_PRIVATE_KEY" ]; then
-            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+            echo "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --import
             echo "GPG_KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')" >> "$GITHUB_ENV"
           else
-            echo "::warning::No GPG_PRIVATE_KEY: the checksums are published without a signature."
+            echo "::warning::No secret DAVID_REPO_GPG_PRIVATE_KEY: the checksums are published without a signature."
           fi
       - run: scripts/checksums.sh
       - uses: softprops/action-gh-release@v2

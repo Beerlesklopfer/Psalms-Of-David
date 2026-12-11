@@ -1,12 +1,18 @@
 # SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# The website of Psalms and David (privacy, support: the addresses the App Store asks for) from the folder site/ on GitHub Pages.
+# The website of Psalms and David (privacy, support: the addresses the App Store asks for) from the folder site/ on GitHub Pages,
+# and below /apt the apt archive of the Linux packages (scripts/apt-archive.sh). The archive is made anew from the .deb files of
+# the newest releases every time: when the site changes, by hand, and after every successful run of ci for a version tag
+# (that run publishes the release). Pages takes the whole site at once, so site and archive are always deployed together.
 name: pages
 on:
   push:
     branches: [main, development]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "scripts/apt-archive.sh", ".github/workflows/pages.yml"]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -20,14 +26,43 @@ concurrency:
 
 jobs:
   deploy:
+    # After ci only when it published a release: a run for a version tag that succeeded.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GPG_PRIVATE_KEY: ${{ secrets.DAVID_REPO_GPG_PRIVATE_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.DAVID_REPO_GPG_PASSPHRASE }}
+      # How many releases the archive keeps (apt can go back to an older version of them).
+      KEEP_RELEASES: 3
     steps:
       - uses: actions/checkout@v4
+      - run: cp -r site _site
+      - name: The apt archive from the newest releases (only with the signing key)
+        run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "::warning::No secret DAVID_REPO_GPG_PRIVATE_KEY: the site is published without the apt archive (apt does not take an unsigned one)."
+            exit 0
+          fi
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --import
+          export GPG_KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')
+          mkdir debs
+          for tag in $(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit "$KEEP_RELEASES" --json tagName --jq '.[].tagName'); do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.deb' --dir debs
+          done
+          if ! ls debs/*.deb >/dev/null 2>&1; then
+            echo "::warning::No release with .deb packages yet: the site is published without the apt archive."
+            exit 0
+          fi
+          scripts/apt-archive.sh debs _site/apt
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
+        with: { path: _site }
       - id: deployment
         uses: actions/deploy-pages@v4
