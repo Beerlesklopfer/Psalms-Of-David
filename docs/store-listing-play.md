@@ -34,7 +34,7 @@ content of its own (reviews of "the app is empty" otherwise).
 
 **Vollständige Beschreibung** (≤ 4000)
 
-    Psalms ist die App zu David, dem Medienserver für die Familie. Hörbücher, Musik, Podcasts und Radio liegen auf einem Rechner bei euch zu Hause, nicht in einer Cloud. Psalms spielt sie auf dem Handy und Tablet ab, für jedes Familienmitglied mit eigenem Profil.
+    Psalms ist die App zu David, dem Medienserver für die Familie. Hörbücher, Musik, Podcasts, Radio und E-Books liegen auf einem Rechner bei euch zu Hause, nicht in einer Cloud. Psalms spielt sie auf dem Handy und Tablet ab, für jedes Familienmitglied mit eigenem Profil.
 
     Wichtig: Psalms ist nur der Player. Die App braucht einen David-Server, den ihr selbst betreibt (freie Software für Linux, macOS und Windows). Ohne Server gibt es nichts abzuspielen. Wer David betreut, gibt dir einen Code; damit verbindest du dein Gerät einmal, danach hörst du alles, was für dich freigegeben ist.
 
@@ -43,6 +43,7 @@ content of its own (reviews of "the app is empty" otherwise).
     • Hörfortschritt auf allen Geräten: auf dem Handy aufhören, auf dem Tablet weiterhören
     • Herunterladen zum Hören ohne Netz, etwa im Auto oder im Urlaub; was du offline gehört hast, wird später abgeglichen
     • Podcasts abonnieren, Radio hören, eigene Wiedergabelisten
+    • E-Books (EPUB) lesen; der Server merkt sich die Stelle für jedes Gerät
     • Wiedergabe im Hintergrund und auf dem Sperrbildschirm, Tempo ohne Tonhöhenänderung
     • Suche, Schlagwörter und Filter, Titel ausblenden
     • Verbinden per QR-Code oder durch Einfügen der Kopplungsadresse
@@ -70,7 +71,7 @@ content of its own (reviews of "the app is empty" otherwise).
 
 **Full description** (≤ 4000)
 
-    Psalms is the app for David, the media server for families. Audiobooks, music, podcasts and radio live on a computer in your own home, not in a cloud. Psalms plays them on phones and tablets, with a profile of their own for everyone in the family.
+    Psalms is the app for David, the media server for families. Audiobooks, music, podcasts, radio and e-books live on a computer in your own home, not in a cloud. Psalms plays them on phones and tablets, with a profile of their own for everyone in the family.
 
     Please note: Psalms is only the player. It needs a David server that you run yourselves (free software for Linux, macOS and Windows). Without a server there is nothing to play. Whoever looks after David gives you a code; you connect your device with it once, and then you hear everything that is shared with you.
 
@@ -79,6 +80,7 @@ content of its own (reviews of "the app is empty" otherwise).
     • Your progress on every device: stop on the phone, carry on on the tablet
     • Download to listen without a network, in the car or on holiday; what you heard offline is synchronised later
     • Subscribe to podcasts, listen to radio, make playlists
+    • Read e-books (EPUB); the server remembers your place on every device
     • Playback in the background and on the lock screen, speed without a change of pitch
     • Search, labels and filters, hide titles
     • Connect with a QR code or by pasting the pairing address

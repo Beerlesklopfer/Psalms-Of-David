@@ -70,8 +70,8 @@ was du gerade brauchst.
   (`docs/spec-car.md`).
 - **Plattformen:** Android wird auf einem echten Telefon getestet (Sperrbildschirm: Korrektur im Release-Build, auf dem Telefon noch zu prüfen), Windows (siehe unten).
 - **Pakete:** signierte Pakete und Releases (`docs/releasing.md`).
-- **Weitere Medien:** E-Books und Videos zeigt die App als Kategorie, David verwaltet sie noch nicht
-  (`docs/spec-ebooks.md` und `docs/spec-video.md`, Entwürfe).
+- **Weitere Medien:** E-Books (EPUB) liest David aus eigenen Ordnern, die App zeigt sie mit Lesestelle je Profil (`docs/spec-ebooks.md`);
+  Videos zeigt die App als Kategorie, David verwaltet sie noch nicht (`docs/spec-video.md`, Entwurf).
 - **Konzepte ohne Code:** Vorlesen in den Stimmen der Eltern (`docs/spec-read-aloud.md`), Predigten als Text
   (`docs/spec-transcription.md`), Abraham Box (`docs/spec-abraham-box.md`, Entwurf), Foto-Abgleich
   (`docs/spec-photo-sync.md`). Was als Nächstes kommt, steht in `docs/backlog.md`.
