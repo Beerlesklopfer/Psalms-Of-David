@@ -8,6 +8,8 @@ iPhone/iPad und macOS.
 
 **Website:** <https://psalms.bernau.family/> (Download, Datenschutz, Support, Bilder der App).
 
+**App Store:** [Psalms für iPhone](https://apps.apple.com/app/id6828732259) · [Psalms für iPad](https://apps.apple.com/app/id6828732533)
+
 ![Psalms: Startseite mit Weiterhören und Neu](site/screenshot-home-de.png)
 
 ![David: Verwaltung im Browser, CD-Import](site/screenshot-admin-cd.png)
@@ -114,7 +116,7 @@ Als Rückfallebene bleiben fertige Server: Audiobookshelf für Hörbücher, Navi
 |---|---|
 | Linux (Desktop, Server) | Ton über PipeWire (`audio/`), Server `david` läuft; hier wird zuerst gebaut |
 | Android | läuft im Emulator (Debug- und Release-APK) und wird auf einem Telefon aktiv getestet; der Sperrbildschirm zeigt die Steuerung im Emulator (Release-Build); auf dem Telefon noch zu prüfen; nicht veröffentlicht |
-| iPhone, iPad | zwei Apps (zwei Bundle-IDs), Testbuilds über TestFlight; auf einem Gerät ausprobiert (Siri, `docs/spec-voice.md`) |
+| iPhone, iPad | zwei Apps (zwei Bundle-IDs), seit 2026-12-11 im App Store ([iPhone](https://apps.apple.com/app/id6828732259), [iPad](https://apps.apple.com/app/id6828732533)); Testbuilds über TestFlight; auf einem Gerät ausprobiert (Siri, `docs/spec-voice.md`) |
 | macOS | App als `.zip`/`.dmg` aus der CI; der Server läuft mit launchd (`docs/releasing.md`) |
 | Windows | später; der Dienstcode des Servers ist geschrieben, gebaut und getestet, aber nicht auf dem Zielsystem geprüft |
 
