@@ -351,6 +351,8 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      # The setup of Flutter unpacks the SDK with unzip, which the image of windows-2022 no longer has (December 2026).
+      - run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter pub get
