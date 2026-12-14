@@ -6,6 +6,14 @@ Things the project owner has decided to do **later**. Each line says where the c
 
 ## Next up
 
+- **QR scanner without Google ML Kit** (decided 2026-12-14: right after the Play registration). `mobile_scanner` brings Google ML Kit, which sends
+  diagnostics and usage data to Google (device model, OS, app version, a per-installation id, performance and error codes; Google's page
+  "ML Kit data disclosure"), and it cannot be switched off. Psalms is listed on Google Play for all ages (Families policy), so the Data safety form
+  had to say "collects data" because of it. Swap the scanner for one without Google services (ZXing-based), check that no `com.google.mlkit` and no
+  `datatransport` remain in the bundle, then change the Data safety form to "no data collected", drop the ML Kit lines in `site/privacy.html` and
+  `docs/store-listing-play.md`. F-Droid becomes possible then too (`docs/release-checklist.md`).
+- **Android release signing in the CI fails since 2026-12-11** (`package-android`: Gradle says "Failed to read key … Given final block not properly
+  padded" although the keytool checks before it pass; run 48761467632 on the same secrets still built the signed bundle). Needed before the first Play update.
 - **Speech to text for sermons** (David as a client of Eliezer): `docs/spec-transcription.md`. Eliezer has no speech model yet; both halves are in the spec.
 
 ## Later
