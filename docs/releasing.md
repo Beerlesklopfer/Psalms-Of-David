@@ -11,6 +11,7 @@
 | `package-app-linux` | push to main, tags | Psalms for Linux on `amd64` and `arm64`: `.deb`, `.rpm`, `.tar.gz` (built with nfpm from `app/linux/packaging/nfpm.yaml`) |
 | `package-android` | push to main, tags | Psalms for Android: one `.apk` per processor type (`arm64-v8a`, `armeabi-v7a`, `x86_64`) |
 | `package-app-macos` | push to main and development, tags, by hand | Psalms for macOS: `.zip` and `.dmg` of the app (macOS runner); signed and notarized only with the Developer ID secrets |
+| `package-macos-appstore` | push to main and development, tags, by hand | Psalms for the Mac App Store: signed installer `.pkg`, uploaded to App Store Connect (rule of the TestFlight upload); only with the Mac App Store secrets |
 | `package-server-macos` | push to main and development, tags, by hand | David for macOS: an installer `.pkg` that sets the server up as a launchd daemon (macOS runner); signed, notarized only with the Developer ID secrets |
 | `package-server-windows` | push to main and development, tags, by hand | David for Windows: `david-server-VERSION-windows-x64.zip` with `david.exe` and `install-service.ps1` (sets up the service `DavidServer`, started with the computer; not signed) |
 | `package-app-windows` | push to main and development, tags, by hand | Psalms for Windows: `psalms-VERSION-windows-x64.zip` (the folder `Release` of `flutter build windows`; unsigned, Windows SmartScreen asks the first time) |
@@ -128,8 +129,21 @@ Secrets: `MACOS_CERTIFICATE_P12_BASE64` (`base64 -w0 devid.p12`) and `MACOS_CERT
 `macos/Runner/Release.entitlements`, and notarizes with the App Store Connect API key that the iOS builds use already (`APPSTORE_API_KEY_ID`,
 `APPSTORE_API_ISSUER_ID`, `APPSTORE_API_KEY_P8_BASE64`: `xcrun notarytool submit --wait`, then `xcrun stapler staple`). Without that key the app is signed but not notarized.
 
-**Mac App Store** (not set up): it needs a third app record (platform macOS, the bundle id `com.the-abraham-box.psalm` may be shared with the iPhone app
-as a universal purchase or a separate id), the certificates "Apple Distribution" and "Mac Installer Distribution", a profile for macOS and a signed `.pkg`.
+**Mac App Store** (job `package-macos-appstore`, decided 2026-12-14; not run yet): the same app as a universal purchase with the iPhone app, so one
+store page and one bundle id `com.the-abraham-box.psalm`. The job builds the sandboxed app, puts the profile into `Contents/embedded.provisionprofile`, signs it
+with "Apple Distribution" and the entitlements of `macos/Runner/Release.entitlements` plus `com.apple.application-identifier` and
+`com.apple.developer.team-identifier`, packs `psalm-<version>-macos-appstore.pkg` with `productbuild` signed by "Mac Installer Distribution", and uploads it with
+`xcrun altool --type macos` under the same rule as the TestFlight upload (`[skip testflight]` keeps a push out; a change under `app/macos` counts).
+What the owner sets up once:
+1. App Store Connect: in the app record of Psalms for iPhone, "+" next to the platforms, macOS. (The iPad app has its own bundle id and stays separate.)
+2. Developer portal, Identifiers: the App ID `com.the-abraham-box.psalm` must have macOS enabled (edit, platforms).
+3. Certificates: "Mac Installer Distribution" (CSR and `.p12` as for the Developer ID above). Secrets `MACOS_INSTALLER_DISTRIBUTION_P12_BASE64` and
+   `MACOS_INSTALLER_DISTRIBUTION_PASSWORD` (empty: the password of `IOS_CERTIFICATE_PASSWORD` is tried). "Apple Distribution" is the certificate of the
+   iOS builds (`IOS_CERTIFICATE_P12_BASE64`); it signs macOS apps too.
+4. Profiles: "Mac App Store Connect" for that App ID with the Apple Distribution certificate; secret `MACOS_APPSTORE_PROFILE_BASE64`
+   (`base64 -w0 Psalms_Mac_App_Store.provisionprofile`). The job checks that the profile belongs to `IOS_TEAM_ID.com.the-abraham-box.psalm`.
+5. In App Store Connect for macOS: screenshots (2880 × 1800 or 1440 × 900), the same texts and review notes as for iOS (the demo server).
+The Mac app has no live camera (it reads a picture of the QR code) and asks for no camera; it needs only the network client and files the user chooses.
 
 Not verified: nothing of this macOS part could be built on the machine where it was written (Linux); the first run of the job on GitHub will show it.
 
