@@ -1,3 +1,4 @@
+import java.security.KeyStore
 import java.util.Properties
 
 plugins {
@@ -22,6 +23,24 @@ val keyProperties = Properties().apply {
         "keyPassword" to "ANDROID_KEY_PASSWORD",
     ).forEach { (key, env) ->
         System.getenv(env)?.trimEnd('\n', '\r')?.takeIf { it.isNotEmpty() }?.let { setProperty(key, it) }
+    }
+    // A PKCS12 keystore (the default of keytool) has one password for the store and its key. The signer of
+    // Gradle still takes keyPassword as it is, so a key password that differs from the store password fails
+    // late with "Given final block not properly padded" (keytool itself ignores -keypass for PKCS12 and does
+    // not notice). For PKCS12 the store password is therefore used for the key too.
+    val storeFile = getProperty("storeFile")
+    val storePassword = getProperty("storePassword")
+    if (storeFile != null && storePassword != null) {
+        val opensAsPkcs12 = runCatching<Unit> {
+            val store = KeyStore.getInstance("PKCS12")
+            rootProject.file(storeFile).inputStream().use { input -> store.load(input, storePassword.toCharArray()) }
+        }.isSuccess
+        if (opensAsPkcs12) {
+            if (getProperty("keyPassword").let { it != null && it != storePassword }) {
+                logger.warn("The key password differs from the keystore password; a PKCS12 keystore has only one, so the keystore password is used.")
+            }
+            setProperty("keyPassword", storePassword)
+        }
     }
 }
 

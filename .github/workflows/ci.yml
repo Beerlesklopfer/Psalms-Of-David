@@ -405,7 +405,9 @@ jobs:
               echo "::error::The keystore has no key with the alias of ANDROID_KEY_ALIAS. It has: $(STORE_PW="$store_pw" keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env STORE_PW 2>/dev/null | grep -i -E 'PrivateKeyEntry' | cut -d, -f1 | tr '\n' ' ')"
               exit 1
             fi
-            # The key password: a PKCS12 keystore (the default of keytool) has the same password for the key as for the store.
+            # The key password: a PKCS12 keystore (the default of keytool) has the same password for the key as for the store;
+            # keytool ignores -keypass for it, so this check only means something for a JKS keystore. For PKCS12 the Gradle
+            # build (android/app/build.gradle.kts) takes the keystore password for the key, whatever ANDROID_KEY_PASSWORD holds.
             if ! STORE_PW="$store_pw" KEY_PW="$key_pw" keytool -certreq -keystore "$RUNNER_TEMP/release.keystore" -storepass:env STORE_PW -alias "$alias" -keypass:env KEY_PW -file /dev/null >/dev/null 2>&1; then
               echo "::error::ANDROID_KEY_PASSWORD does not open the key '$alias' (for a PKCS12 keystore it is the same as the keystore password)."
               exit 1
