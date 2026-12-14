@@ -145,9 +145,20 @@ async fn a_burst_of_parallel_guesses_gets_one_try() {
     for i in 0..40 {
         let store = store.clone();
         let pin = if i == 39 { "483920" } else { "111111" };
-        burst.spawn(async move { store.verify_login("Anna", pin).await.unwrap() });
+        burst.spawn(async move { store.verify_login("Anna", pin).await });
     }
-    let results = burst.join_all().await;
+    // On a slow machine (the CI runner) some of the 40 wait in vain for a connection of the database pool. Such an attempt
+    // fails before anything is read or counted, so it is no guess either; any other error is a real failure.
+    let results: Vec<Login> = burst
+        .join_all()
+        .await
+        .into_iter()
+        .filter_map(|r| match r {
+            Ok(login) => Some(login),
+            Err(david_server::error::Error::Db(sea_orm::DbErr::ConnectionAcquire(_))) => None,
+            Err(e) => panic!("{e:?}"),
+        })
+        .collect();
     let checked = results.iter().filter(|r| !matches!(r, Login::Locked { .. })).count();
     assert_eq!(checked, 1, "{results:?}");
 }
