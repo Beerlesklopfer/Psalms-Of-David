@@ -56,7 +56,7 @@ content of its own (reviews of "the app is empty" otherwise).
     • Wochenplan mit Hörzeit für Kinder, eingestellt von den Eltern auf dem Server
 
     DEINE DATEN BLEIBEN ZU HAUSE
-    Psalms zeigt keine Werbung und enthält keine Tracking-Programme. Die App spricht nur mit eurem eigenen David-Server und, wenn du es auslöst, mit den Anbietern von Podcasts und Radiosendern. Die Verbindung zum Server ist verschlüsselt. Einzige Ausnahme: Der QR-Scanner (Google ML Kit) sendet technische Diagnosedaten an Google; wer das nicht möchte, fügt die Kopplungsadresse ein.
+    Psalms zeigt keine Werbung und enthält keine Tracking-Programme. Die App spricht nur mit eurem eigenen David-Server und, wenn du es auslöst, mit den Anbietern von Podcasts und Radiosendern. Die Verbindung zum Server ist verschlüsselt. Auch der QR-Scanner wertet die Kamera nur auf dem Gerät aus und sendet nichts, auch nicht an Google.
 
     FREIE SOFTWARE
     Psalms und David sind freie Software unter der AGPL. Den Quellcode, die Server-Pakete und die Anleitung zur Einrichtung findest du auf der Website.
@@ -94,7 +94,7 @@ content of its own (reviews of "the app is empty" otherwise).
     • A weekly schedule with listening time for children, set by the parents on the server
 
     YOUR DATA STAYS AT HOME
-    Psalms shows no ads and contains no tracking. The app talks only to your own David server and, when you ask for it, to the providers of podcasts and radio stations. The connection to the server is encrypted. The one exception: the QR scanner (Google ML Kit) sends technical diagnostics to Google; if you do not want that, paste the pairing address instead.
+    Psalms shows no ads and contains no tracking. The app talks only to your own David server and, when you ask for it, to the providers of podcasts and radio stations. The connection to the server is encrypted. The QR scanner, too, reads the camera on the device only and sends nothing, not to Google either.
 
     FREE SOFTWARE
     Psalms and David are free software under the AGPL. The source code, the server packages and the setup guide are on the website.

@@ -4,7 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_zxing/scanner.dart';
 
 import '../barcode.dart';
 import '../l10n/app_localizations.dart';
@@ -18,7 +18,7 @@ import 'qr_scan_screen.dart';
 /// Opens a book; a parameter so that a test need not build the book screen.
 typedef ItemOpener = void Function(BuildContext context, LibraryItem book);
 
-/// "Is this CD in the family library?" The person holds a CD and scans its barcode with the camera (phones and the Mac) or types the digits
+/// "Is this CD in the family library?" The person holds a CD and scans its barcode with the camera (phones) or types the digits
 /// (everywhere, and as the fallback where the camera does not work). The local library is asked first (it works offline); when it does not have
 /// the code and the app is online, the server is asked, which also knows albums that this device does not have yet.
 class BarcodeScanScreen extends StatefulWidget {
@@ -38,7 +38,7 @@ class BarcodeScanScreen extends StatefulWidget {
   final bool? useCamera;
 
   /// Given by a test; otherwise the screen makes (and disposes) its own, which looks for product barcodes only.
-  final MobileScannerController? controller;
+  final ScannerController? controller;
   final ScannerViewBuilder? viewBuilder;
   final ItemOpener? opener;
 
@@ -68,21 +68,22 @@ class _Hit {
 
 class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
   final _field = TextEditingController();
-  MobileScannerController? _own;
+  ScannerController? _own;
   bool _busy = false;
   String? _error;
 
   bool get _camera => widget.useCamera ?? cameraScanSupported;
 
-  MobileScannerController get _controller =>
+  ScannerController get _controller =>
       widget.controller ??
-      (_own ??= MobileScannerController(
-        formats: const [
+      (_own ??= ScannerController(
+        formats: const {
           BarcodeFormat.ean13,
           BarcodeFormat.ean8,
           BarcodeFormat.upcA,
           BarcodeFormat.upcE,
-        ],
+        },
+        scanWindow: const ScanWindow.full(),
       ));
 
   @override
@@ -95,14 +96,11 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
   void _onDetect(BarcodeCapture capture) {
     if (_busy || !mounted) return;
     for (final b in capture.barcodes) {
-      final raw = b.rawValue;
-      final gtin = raw == null
-          ? null
-          : scannedGtin(raw, upcE: b.format == BarcodeFormat.upcE);
+      final gtin = scannedGtin(b.text, upcE: b.format == BarcodeFormat.upcE);
       if (gtin == null) continue;
       HapticFeedback.mediumImpact();
-      // The first valid code is enough: the camera stops until the answer is closed.
-      unawaited(_controller.stop().catchError((Object _) {}));
+      // The first valid code is enough: the scanning pauses (the picture stays) until the answer is closed.
+      unawaited(_controller.pause().catchError((Object _) {}));
       unawaited(_check(gtin));
       return;
     }
@@ -177,12 +175,12 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (_camera) unawaited(_controller.start().catchError((Object _) {}));
+    if (_camera) unawaited(_controller.resume().catchError((Object _) {}));
   }
 
-  Widget _cameraError(BuildContext context, MobileScannerException error) {
+  Widget _cameraError(BuildContext context, ScannerException error) {
     final l = AppLocalizations.of(context);
-    if (error.errorCode == MobileScannerErrorCode.permissionDenied) {
+    if (error is CameraPermissionException) {
       return ColoredBox(
         color: Colors.black,
         child: Center(
@@ -207,11 +205,7 @@ class _BarcodeScanScreenState extends State<BarcodeScanScreen> {
     if (build != null) {
       return build(context, _controller, _onDetect, _cameraError);
     }
-    return MobileScanner(
-      controller: _controller,
-      onDetect: _onDetect,
-      errorBuilder: _cameraError,
-    );
+    return scannerView(context, _controller, _onDetect, _cameraError);
   }
 
   @override

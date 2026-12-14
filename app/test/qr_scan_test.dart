@@ -4,14 +4,22 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_zxing/scanner.dart';
 import 'package:psalm/l10n/app_localizations.dart';
 import 'package:psalm/screens/connect_screen.dart';
 import 'package:psalm/screens/qr_scan_screen.dart';
 
 const _pairing = 'david://pair?v=1&id=abc&addr=127.0.0.1%3A8484&code=0123456789abcdef';
 
-BarcodeCapture _capture(List<String?> texts) => BarcodeCapture(barcodes: [for (final t in texts) Barcode(rawValue: t, format: BarcodeFormat.qrCode)]);
+/// A barcode as the scanner reports it; only the text and the format matter here.
+Barcode _qr(String text) => Barcode(
+  format: BarcodeFormat.qrCode,
+  text: text,
+  bytes: Uint8List(0),
+  position: const BarcodePosition(topLeft: Offset.zero, topRight: Offset.zero, bottomRight: Offset.zero, bottomLeft: Offset.zero),
+);
+
+BarcodeCapture _capture(List<String> texts) => BarcodeCapture(barcodes: [for (final t in texts) _qr(t)], imageSize: Size.zero, time: DateTime(2026));
 
 Widget _app(Widget home) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -23,9 +31,9 @@ Widget _app(Widget home) => MaterialApp(
 /// A stand-in for the camera: the test calls [detect] or shows [error].
 class _FakeCamera {
   void Function(BarcodeCapture)? detect;
-  MobileScannerException? error;
+  ScannerException? error;
 
-  Widget build(BuildContext context, MobileScannerController c, void Function(BarcodeCapture) onDetect, Widget Function(BuildContext, MobileScannerException) errorBuilder) {
+  Widget build(BuildContext context, ScannerController c, void Function(BarcodeCapture) onDetect, Widget Function(BuildContext, ScannerException) errorBuilder) {
     detect = onDetect;
     final e = error;
     return e == null ? const ColoredBox(color: Colors.black) : errorBuilder(context, e);
@@ -125,7 +133,7 @@ void main() {
     });
 
     testWidgets('no camera: the picture chooser takes over by itself', (tester) async {
-      final camera = _FakeCamera()..error = const MobileScannerException(errorCode: MobileScannerErrorCode.unsupported);
+      final camera = _FakeCamera()..error = const CameraUnsupportedException();
       await tester.pumpWidget(_app(_Host(camera)));
       await tester.tap(find.byKey(const ValueKey('open')));
       await tester.pumpAndSettle();
@@ -133,7 +141,7 @@ void main() {
     });
 
     testWidgets('a camera that is not allowed explains it and offers the picture', (tester) async {
-      final camera = _FakeCamera()..error = const MobileScannerException(errorCode: MobileScannerErrorCode.permissionDenied);
+      final camera = _FakeCamera()..error = const CameraPermissionException();
       await tester.pumpWidget(_app(_Host(camera)));
       await tester.tap(find.byKey(const ValueKey('open')));
       await tester.pumpAndSettle();

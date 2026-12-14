@@ -4,8 +4,6 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
-	<key>com.apple.security.device.camera</key>
-	<true/>
 	<!-- The server and the podcast providers are reached over the network. -->
 	<key>com.apple.security.network.client</key>
 	<true/>

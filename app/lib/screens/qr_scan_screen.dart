@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_zxing/scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
@@ -19,8 +19,9 @@ class QrScanOutcome {
   final bool usePicture;
 }
 
-/// Phones and the Mac scan with the camera; the other systems read the QR code from a picture.
-bool get cameraScanSupported => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+/// Phones scan with the camera; the computers read the QR code from a picture (the camera plugin has no desktop part without
+/// `camera_desktop`, which would need GStreamer for the Linux build).
+bool get cameraScanSupported => Platform.isAndroid || Platform.isIOS;
 
 /// The first text in [values] that is a pairing address (`david://pair?...`), or null.
 String? firstPairingAddress(Iterable<String?> values) {
@@ -34,9 +35,24 @@ String? firstPairingAddress(Iterable<String?> values) {
 /// Builds the camera view; a parameter so that a test can put a fake in place of the plugin (there is no camera in a test).
 typedef ScannerViewBuilder = Widget Function(
   BuildContext context,
-  MobileScannerController controller,
+  ScannerController controller,
   void Function(BarcodeCapture capture) onDetect,
-  Widget Function(BuildContext context, MobileScannerException error) errorBuilder,
+  Widget Function(BuildContext context, ScannerException error) errorBuilder,
+);
+
+/// The camera view of both scanners: flutter_zxing (zxing-cpp on the device, no Google services), with no overlay of its own; the screens
+/// draw theirs. The whole picture is searched, not only a window in the middle.
+Widget scannerView(
+  BuildContext context,
+  ScannerController controller,
+  void Function(BarcodeCapture capture) onDetect,
+  Widget Function(BuildContext context, ScannerException error) errorBuilder,
+) => BarcodeScanner(
+  controller: controller,
+  onDetect: onDetect,
+  errorBuilder: errorBuilder,
+  placeholderBuilder: (_) => const ColoredBox(color: Colors.black),
+  overlayBuilder: (_, _) => const SizedBox.shrink(),
 );
 
 /// Full-screen camera that reads the QR code of a pairing (the text under the QR code on the administration page). It closes itself with a
@@ -46,7 +62,7 @@ class QrScanScreen extends StatefulWidget {
   const QrScanScreen({super.key, this.controller, this.viewBuilder, this.openSettings = _openAppSettings});
 
   /// Given by a test; otherwise the screen makes (and disposes) its own, which looks for QR codes only.
-  final MobileScannerController? controller;
+  final ScannerController? controller;
   final ScannerViewBuilder? viewBuilder;
 
   /// Opens the settings of the app, where the camera can be allowed (iOS); false if that is not possible here.
@@ -69,7 +85,8 @@ Future<bool> _openAppSettings() async {
 }
 
 class _QrScanScreenState extends State<QrScanScreen> {
-  late final MobileScannerController _controller = widget.controller ?? MobileScannerController(formats: const [BarcodeFormat.qrCode]);
+  late final ScannerController _controller =
+      widget.controller ?? ScannerController(formats: const {BarcodeFormat.qrCode}, scanWindow: const ScanWindow.full(), maxBarcodes: null);
   bool _accepted = false;
   bool _hintShown = false;
   bool _showHint = false;
@@ -84,7 +101,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
 
   void _onDetect(BarcodeCapture capture) {
     if (_accepted || !mounted) return;
-    final found = firstPairingAddress(capture.barcodes.map((b) => b.rawValue));
+    final found = firstPairingAddress(capture.barcodes.map((b) => b.text));
     if (found != null) {
       _accepted = true;
       HapticFeedback.mediumImpact();
@@ -105,10 +122,10 @@ class _QrScanScreenState extends State<QrScanScreen> {
 
   void _usePicture() => Navigator.of(context).pop(const QrScanOutcome.picture());
 
-  Widget _error(BuildContext context, MobileScannerException error) {
+  Widget _error(BuildContext context, ScannerException error) {
     final l = AppLocalizations.of(context);
     final text = Theme.of(context).textTheme;
-    if (error.errorCode != MobileScannerErrorCode.permissionDenied) {
+    if (error is! CameraPermissionException) {
       // No camera (a computer without one, the simulator) or a failure of it: the picture chooser takes over.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_accepted) _usePicture();
@@ -146,7 +163,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
   Widget _view(BuildContext context) {
     final build = widget.viewBuilder;
     if (build != null) return build(context, _controller, _onDetect, _error);
-    return MobileScanner(controller: _controller, onDetect: _onDetect, errorBuilder: _error);
+    return scannerView(context, _controller, _onDetect, _error);
   }
 
   @override
@@ -176,11 +193,11 @@ class _QrScanScreenState extends State<QrScanScreen> {
                       ),
                       Expanded(child: Text(l.qrScanTitle, style: text.titleMedium?.copyWith(color: Colors.white))),
                       // The torch only where the device has one.
-                      ValueListenableBuilder<MobileScannerState>(
+                      ValueListenableBuilder<ScannerState>(
                         valueListenable: _controller,
                         builder: (context, state, _) {
-                          if (state.torchState == TorchState.unavailable) return const SizedBox.shrink();
-                          final on = state.torchState == TorchState.on;
+                          if (state.torch == TorchState.unavailable) return const SizedBox.shrink();
+                          final on = state.torch == TorchState.on;
                           return IconButton(
                             key: const ValueKey('qr-torch'),
                             tooltip: l.qrScanTorch,

@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_zxing/scanner.dart';
 import 'package:psalm/barcode.dart';
 import 'package:psalm/l10n/app_localizations.dart';
 import 'package:psalm/models.dart';
@@ -25,6 +26,16 @@ LibraryItem _book(String id, {String? barcode}) => LibraryItem(
   barcode: barcode,
   tracks: [Track(disc: 1, number: 1, title: 'x', length: const Duration(minutes: 1), partId: int.parse(id))],
 );
+
+/// A barcode as the scanner reports it; only the text and the format matter here.
+Barcode _code(String text, BarcodeFormat format) => Barcode(
+  format: format,
+  text: text,
+  bytes: Uint8List(0),
+  position: const BarcodePosition(topLeft: Offset.zero, topRight: Offset.zero, bottomRight: Offset.zero, bottomLeft: Offset.zero),
+);
+
+BarcodeCapture _capture(List<Barcode> barcodes) => BarcodeCapture(barcodes: barcodes, imageSize: Size.zero, time: DateTime(2026));
 
 Widget _app(PlayerController p, Widget home) => PlayerScope(
   controller: p,
@@ -151,7 +162,7 @@ void main() {
   });
 
   testWidgets('camera: the first valid code stops the scan and is checked; invalid codes are ignored', (t) async {
-    final controller = MobileScannerController(autoStart: false, formats: const [BarcodeFormat.ean13]);
+    final controller = ScannerController(autoStart: false, formats: const {BarcodeFormat.ean13});
     addTearDown(controller.dispose);
     void Function(BarcodeCapture)? detect;
     await t.pumpWidget(
@@ -169,10 +180,10 @@ void main() {
       ),
     );
     expect(find.byKey(const Key('barcode-scan-hint')), findsOneWidget);
-    detect!(const BarcodeCapture(barcodes: [Barcode(rawValue: '4006381333932', format: BarcodeFormat.ean13)]));
+    detect!(_capture([_code('4006381333932', BarcodeFormat.ean13)]));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('barcode-result')), findsNothing);
-    detect!(const BarcodeCapture(barcodes: [Barcode(rawValue: 'hello'), Barcode(rawValue: '4006381333931', format: BarcodeFormat.ean13)]));
+    detect!(_capture([_code('hello', BarcodeFormat.code128), _code('4006381333931', BarcodeFormat.ean13)]));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('barcode-in-library')), findsOneWidget);
   });

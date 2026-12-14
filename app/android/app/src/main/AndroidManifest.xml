@@ -5,6 +5,12 @@
     <!-- The live scanner reads the QR code of a pairing with the camera; a device without a camera still installs the app (the scanner then offers a picture). -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- The scanner (flutter_zxing) runs on the camera plugin (CameraX), whose manifest asks for more than a scanner needs: a camera
+         as a must (any camera, front or back), the microphone (for videos) and writing to the storage (photos on Android 9 and older).
+         None of it is used here; the app stays installable without a camera and asks for no microphone. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
     <!-- Playback goes on with the screen locked: a foreground service of the type media playback holds the player (just_audio_background). -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>

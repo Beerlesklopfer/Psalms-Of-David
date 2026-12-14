@@ -55,7 +55,6 @@ dependencies:
   url_launcher: ^6.3.3
   share_plus: ^13.3.1
   image_picker: ^1.2.4
-  mobile_scanner: ^7.4.2
   device_info_plus: ^13.3.0
   just_audio_windows: ^0.2.3
   connectivity_plus: ^7.3.1
@@ -70,6 +69,7 @@ dependencies:
   scrollable_positioned_list: ^0.3.8
   material_ui: ^1.13.0
   cupertino_ui: ^1.1.8
+  flutter_zxing: ^4.2.0
 
 dev_dependencies:
   flutter_test:
