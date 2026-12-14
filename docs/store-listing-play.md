@@ -1,6 +1,6 @@
 # Google Play: store listing of Psalms
 
-The texts of the main store listing in the Play Console (*Store presence > Main store listing*), German as the default language and English as a
+The texts of the main store listing in the Play Console (*Store presence > Main store listing*), English (en-US) as the default language, as in the App Store, and German as a
 translation. Limits of Google Play: name 30 characters, short description 80, full description 4000. Keep this file and the console in step.
 
 Google's rules for the listing: no claims of being "the best" or "#1", no prices or promotions, no emoji or capitals for emphasis, no keyword lists,
@@ -11,22 +11,23 @@ content of its own (reviews of "the app is empty" otherwise).
 
 | Field | Value |
 |---|---|
-| App name | Psalms |
+| App name | The Abraham Box / Psalms (as in the App Store) |
 | Package | `com.the_abraham_box.psalm` |
 | App or game | App |
 | Free or paid | Free (no in-app purchases, no ads) |
 | Category | Music & Audio |
+| Target audience | All ages from 4 (decided 2026-12-14): the Families policy applies; no ads, no analytics, no advertising ID, nothing reaches the developer |
 | Tags | Audiobooks, Music player, Podcasts (the console offers a fixed list; pick the nearest) |
 | Email | blacksmith@forgeiec.io |
 | Website | https://psalms.bernau.family/ |
 | Privacy policy | https://psalms.bernau.family/privacy.html |
 | Developer name shown | ForgeIEC – Jörg Bernau (once the Gewerbeanmeldung is done; until then Jörg Bernau) |
 
-## Deutsch (de-DE, Standardsprache)
+## Deutsch (de-DE, Übersetzung)
 
-**App-Name** (6/30)
+**App-Name** (24/30)
 
-    Psalms
+    The Abraham Box / Psalms
 
 **Kurzbeschreibung** (≤ 80)
 
@@ -44,6 +45,7 @@ content of its own (reviews of "the app is empty" otherwise).
     • Herunterladen zum Hören ohne Netz, etwa im Auto oder im Urlaub; was du offline gehört hast, wird später abgeglichen
     • Podcasts abonnieren, Radio hören, eigene Wiedergabelisten
     • E-Books (EPUB) lesen; der Server merkt sich die Stelle für jedes Gerät
+    • Fotos und Videos des Handys auf den eigenen Server sichern, wenn du es einschaltest (nur im WLAN und beim Laden, wenn du nichts anderes wählst)
     • Wiedergabe im Hintergrund und auf dem Sperrbildschirm, Tempo ohne Tonhöhenänderung
     • Suche, Schlagwörter und Filter, Titel ausblenden
     • Verbinden per QR-Code oder durch Einfügen der Kopplungsadresse
@@ -59,11 +61,11 @@ content of its own (reviews of "the app is empty" otherwise).
     FREIE SOFTWARE
     Psalms und David sind freie Software unter der AGPL. Den Quellcode, die Server-Pakete und die Anleitung zur Einrichtung findest du auf der Website.
 
-## English (en-US)
+## English (en-US, default language)
 
-**App name** (6/30)
+**App name** (24/30)
 
-    Psalms
+    The Abraham Box / Psalms
 
 **Short description** (≤ 80)
 
@@ -81,6 +83,7 @@ content of its own (reviews of "the app is empty" otherwise).
     • Download to listen without a network, in the car or on holiday; what you heard offline is synchronised later
     • Subscribe to podcasts, listen to radio, make playlists
     • Read e-books (EPUB); the server remembers your place on every device
+    • Back up the phone's photos and videos to your own server, if you switch it on (only on Wi-Fi and while charging unless you choose otherwise)
     • Playback in the background and on the lock screen, speed without a change of pitch
     • Search, labels and filters, hide titles
     • Connect with a QR code or by pasting the pairing address
@@ -96,11 +99,13 @@ content of its own (reviews of "the app is empty" otherwise).
     FREE SOFTWARE
     Psalms and David are free software under the AGPL. The source code, the server packages and the setup guide are on the website.
 
-## Graphics (still to make)
+## Graphics
+
+Kept outside the repository in `Psalm-Store-Screenshots/` next to the checkout (`googleplay-graphics/`, `googleplay-phone/de` and `/en`).
 
 | Asset | Size | Note |
 |---|---|---|
-| App icon | 512 × 512 PNG, 32-bit | `site/icon.png` is only 256 × 256: export it again at 512 from the source |
-| Feature graphic | 1024 × 500 JPEG or PNG | required; no text that repeats the name only |
+| App icon | 512 × 512 PNG, 32-bit | `icon-512.png`, scaled from the iOS icon of 1024 px |
+| Feature graphic | 1024 × 500 JPEG or PNG | `feature-graphic-de.png` and `-en.png`: the lyre, the name and the short line of each language |
 | Phone screenshots | 2–8, 16:9 or 9:16, 320–3840 px on each side | six from the demo server (1236 × 2196): home, album, player, music, podcast, e-book reader |
 | Tablet screenshots | 7" and 10", optional but needed for "designed for tablets" | |
