@@ -23,7 +23,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::output::null::{NullMode, NullOptions};
-use crate::{Engine, EngineOptions, State};
+#[cfg(feature = "pipewire")]
+use crate::EngineOptions;
+use crate::{Engine, State};
 
 /// The version of this interface, `(major << 16) | minor`. The major number changes when the interface breaks
 /// (a caller built for another major must not use the library), the minor number when something is added.
@@ -211,6 +213,13 @@ pub extern "C" fn psalm_abi_version() -> u32 {
 pub unsafe extern "C" fn psalm_engine_new(target: *const c_char) -> u64 {
     guard(0, || {
         let target = unsafe { text(target) }.map(str::to_owned);
+        #[cfg(not(feature = "pipewire"))]
+        {
+            let _ = target;
+            set_error(String::from("built without PipeWire"));
+            0
+        }
+        #[cfg(feature = "pipewire")]
         match Engine::start(EngineOptions { target, role: None }) {
             Ok(e) => insert(e),
             Err(e) => {

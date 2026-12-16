@@ -13,8 +13,15 @@ description = "UPnP/DLNA media renderer for the Abraham Box: phones and other co
 name = "psalm-renderer"
 path = "src/main.rs"
 
+[features]
+default = ["pipewire"]
+# Desktop output.
+pipewire = ["psalm-audio/pipewire"]
+# Plain ALSA, for the Abraham Box (no PipeWire there).
+alsa = ["psalm-audio/alsa"]
+
 [dependencies]
-psalm-audio = { path = "../audio" }
+psalm-audio = { path = "../audio", default-features = false }
 signal-hook = "0.3"
 socket2 = { version = "0.6", features = ["all"] }
 tiny_http = "0.12"

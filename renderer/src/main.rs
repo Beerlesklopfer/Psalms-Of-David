@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--null]`
+//! `psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--null]`
 //!
 //! Runs the UPnP/DLNA renderer until SIGINT or SIGTERM.
 
@@ -10,10 +10,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use psalm_audio::{Engine, EngineOptions, NullMode, NullOptions};
+use psalm_audio::{Engine, NullMode, NullOptions};
 use psalm_renderer::{Config, Renderer, ssdp, stable_udn};
 
-const USAGE: &str = "usage: psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--null]";
+const USAGE: &str =
+    "usage: psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--null]";
 
 fn main() {
     let mut name = None;
@@ -22,6 +23,7 @@ fn main() {
     let mut cache: Option<PathBuf> = None;
     let mut target = None;
     let mut null = false;
+    let mut alsa: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| fail(&format!("{a} needs a value")));
@@ -32,6 +34,7 @@ fn main() {
             "--cache" => cache = Some(PathBuf::from(value())),
             "--target" => target = Some(value()),
             "--null" => null = true,
+            "--alsa" => alsa = Some(value()),
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return;
@@ -49,12 +52,8 @@ fn main() {
         base.join("psalm-renderer")
     });
 
-    let engine = if null {
-        Engine::start_null(NullOptions { mode: NullMode::Realtime, file: None })
-    } else {
-        Engine::start(EngineOptions { target, role: None })
-    }
-    .unwrap_or_else(|e| fail(&format!("audio: {e}")));
+    let engine = if null { Engine::start_null(NullOptions { mode: NullMode::Realtime, file: None }) } else { start_output(target, alsa) }
+        .unwrap_or_else(|e| fail(&format!("audio: {e}")));
 
     let udn = stable_udn(&friendly_name);
     let renderer = Renderer::start(engine, Config { friendly_name: friendly_name.clone(), udn: udn.clone(), ip, port, cache, ssdp: true })
@@ -70,6 +69,37 @@ fn main() {
     }
     println!("psalm-renderer: stopping");
     drop(renderer);
+}
+
+/// ALSA if a device was given, PipeWire otherwise.
+#[cfg(all(feature = "pipewire", feature = "alsa"))]
+fn start_output(target: Option<String>, alsa: Option<String>) -> Result<Engine, psalm_audio::Error> {
+    match alsa {
+        Some(device) => Engine::start_alsa(psalm_audio::AlsaOptions { device: Some(device) }),
+        None => Engine::start(psalm_audio::EngineOptions { target, role: None }),
+    }
+}
+
+#[cfg(all(feature = "pipewire", not(feature = "alsa")))]
+fn start_output(target: Option<String>, alsa: Option<String>) -> Result<Engine, psalm_audio::Error> {
+    if alsa.is_some() {
+        fail("built without ALSA (feature `alsa`)");
+    }
+    Engine::start(psalm_audio::EngineOptions { target, role: None })
+}
+
+/// Only ALSA built in: `--alsa` picks the device, otherwise `default` (or `PSALM_ALSA_DEVICE`).
+#[cfg(all(feature = "alsa", not(feature = "pipewire")))]
+fn start_output(target: Option<String>, alsa: Option<String>) -> Result<Engine, psalm_audio::Error> {
+    if target.is_some() {
+        fail("--target is for PipeWire; this build plays through ALSA (--alsa <device>)");
+    }
+    Engine::start_alsa(psalm_audio::AlsaOptions { device: alsa })
+}
+
+#[cfg(not(any(feature = "pipewire", feature = "alsa")))]
+fn start_output(_target: Option<String>, _alsa: Option<String>) -> Result<Engine, psalm_audio::Error> {
+    fail("built without an audio output; use --null or build with feature `pipewire` or `alsa`")
 }
 
 fn fail(message: &str) -> ! {

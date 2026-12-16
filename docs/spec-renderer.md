@@ -37,19 +37,22 @@ Volume is the engine's stream volume (0–100 → 0.0–1.0); mute sets it to 0 
 ## Running it
 
 ```
-psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--null]
+psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--null]
 ```
+
+Features: `pipewire` (default) for the desktop, `alsa` for the box. Built with `--no-default-features --features alsa` it
+plays through ALSA (`default`, or the device of `--alsa` or `PSALM_ALSA_DEVICE`); with both, `--alsa <device>` picks
+ALSA.
 
 Defaults: port 49494, the address of the multicast route, cache in `$XDG_RUNTIME_DIR/psalm-renderer`. On the box the
 cache belongs on the data partition (`--cache /mnt/data/cache/renderer`): `/tmp` is in RAM there.
 
-Tested on a PC with PipeWire: found by SSDP, plays an MP3 from a control point, position and volume are right.
+Tested on a PC with PipeWire and with the ALSA output: found by SSDP, plays an MP3 from a control point, position and volume are right.
 `tests/control.rs` drives it over SOAP on the null output (no sound card): set URI, play, pause, seek, play to the
 end, the gapless next URI, volume and mute, a failing fetch.
 
 ## Not yet
 
-- **ALSA output.** The box has no PipeWire; psalm-audio needs an ALSA output before the renderer runs there.
 - **Streaming while fetching.** A song is there in well under a second on the LAN, an audiobook part of 500 MB is not:
   start playing from the first bytes, seek by HTTP Range.
 - **Internet radio** (endless streams) through `Engine::load_stream`.

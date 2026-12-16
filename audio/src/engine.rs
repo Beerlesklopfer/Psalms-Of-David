@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 use crate::Error;
 use crate::core::{Info, Track};
 use crate::output::null::{NullCapture, NullOptions, NullOutput};
+#[cfg(feature = "alsa")]
+use crate::output::alsa::{AlsaOptions, AlsaOutput};
+#[cfg(feature = "pipewire")]
 use crate::output::pipewire::PipewireOutput;
 use crate::output::{CommandSink, Output};
 use crate::stream::{self, ByteQueue, PushError};
@@ -175,8 +178,16 @@ pub struct Engine {
 
 impl Engine {
     /// Connects to PipeWire on a new thread. Fails if PipeWire is not running.
+    #[cfg(feature = "pipewire")]
     pub fn start(options: EngineOptions) -> Result<Engine, Error> {
         Engine::start_with(Box::new(PipewireOutput { target: options.target, role: options.role }), None)
+    }
+
+    /// Plays through ALSA (feature `alsa`), for boards without PipeWire. Opens the device only when the first file is
+    /// loaded, so a missing device shows up as `State::Failed`, not here.
+    #[cfg(feature = "alsa")]
+    pub fn start_alsa(options: AlsaOptions) -> Result<Engine, Error> {
+        Engine::start_with(Box::new(AlsaOutput { options }), None)
     }
 
     /// An engine with the null output: no sound card, no PipeWire. The samples that would be played are collected
