@@ -5,8 +5,8 @@
 //! BlueZ does the Bluetooth (pairing, AVDTP, AVRCP); this module is the sink endpoint on its D-Bus API and the adapter
 //! to the player, like [`crate::airplay`]:
 //!
-//! - At start the adapter is powered, discoverable and pairable without end. An agent with the capability
-//!   `NoInputNoOutput` lets phones pair without a PIN (Just Works) and authorizes the audio services (A2DP, AVRCP) of
+//! - At start the adapter is powered. Whether it is discoverable and pairable is left to BlueZ and the device (its
+//!   `main.conf`, a desktop's settings, a pairing button). An agent with the capability `NoInputNoOutput` lets phones pair without a PIN (Just Works) and authorizes the audio services (A2DP, AVRCP) of
 //!   every connection; nothing else (no HID, no network), and no device is marked trusted.
 //! - An `org.bluez.MediaEndpoint1` for the A2DP sink with SBC (44.1/48 kHz, every channel mode, bitpool up to 53) is
 //!   registered. When the phone starts the stream, the transport is acquired; its socket delivers RTP packets of SBC
@@ -383,14 +383,9 @@ fn run(player: &Arc<Player>, stop: &AtomicBool) -> Result<(), String> {
         .map_err(err("signal match"))?;
     }
 
-    // The adapter: on, visible and pairable for good (BlueZ keeps that in its settings, on the data partition).
+    // The adapter on; discoverable and pairable are the device's policy (main.conf, a pairing button).
     let a = conn.with_proxy(BLUEZ, adapter.clone(), TIMEOUT);
-    for (name, value) in [("Powered", true), ("Pairable", true), ("Discoverable", true)] {
-        if name != "Powered" {
-            a.set("org.bluez.Adapter1", &format!("{name}Timeout"), 0u32).map_err(err(name))?;
-        }
-        a.set("org.bluez.Adapter1", name, value).map_err(err(name))?;
-    }
+    a.set("org.bluez.Adapter1", "Powered", true).map_err(err("Powered"))?;
     let manager = conn.with_proxy(BLUEZ, "/org/bluez", TIMEOUT);
     let agent_path = Path::from(AGENT_PATH);
     let () = manager

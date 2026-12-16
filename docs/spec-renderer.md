@@ -83,8 +83,9 @@ pure Rust, pinned; bit-exact against FFmpeg's SBC decoder). `bluer` itself is no
 capability from the callbacks it has, so a Just Works agent (`NoInputNoOutput`) that still authorizes A2DP cannot be
 built with it, and it has no media endpoints.
 
-- At start (and whenever bluetoothd comes back; it retries every 5 s) the first adapter is powered, discoverable and
-  pairable without timeout. An agent (`NoInputNoOutput`) lets phones pair without a PIN (Just Works) and authorizes A2DP,
+- At start (and whenever bluetoothd comes back; it retries every 5 s) the first adapter is powered. Discoverable and
+  pairable are not touched: that is the device's policy (BlueZ's `main.conf`, a desktop's settings; on the box a button
+  opens pairing for two minutes). An agent (`NoInputNoOutput`) lets phones pair without a PIN (Just Works) and authorizes A2DP,
   AVRCP, AVDTP and AVCTP on every connection; other services (HID, PAN, OBEX) are refused, no device is marked trusted.
   The name is BlueZ's (on the box the pretty hostname, "Abraham Box").
 - A `MediaEndpoint1` for the A2DP sink (`0000110b-…`) with SBC: 44.1 and 48 kHz, every channel mode, block length and
