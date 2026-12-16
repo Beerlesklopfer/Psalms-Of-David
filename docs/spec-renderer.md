@@ -55,34 +55,29 @@ end, the gapless next URI, volume and mute, a failing fetch.
 
 ## AirPlay
 
-`src/airplay/`: AirPlay 1 (RAOP), what iOS still offers every AirPlay speaker.
+`src/airplay.rs` is an adapter: the protocol is the [shairplay](https://crates.io/crates/shairplay) crate (LGPL-3.0, a
+Rust reimplementation of juhovh/shairplay; mDNS, RTSP, decryption, ALAC, jitter buffer; Linux, Windows and macOS),
+pinned to an exact version. We do not keep an AirPlay implementation of our own.
 
-- mDNS announces `<device id>@<name>._raop._tcp` on port 5000 (`--airplay-port`); the device id comes from the UDN, so it
-  stays as long as the UDN does.
-- RTSP: OPTIONS answers the `Apple-Challenge`, ANNOUNCE brings the codec (ALAC or L16, 44.1 kHz stereo 16 bit) and the
-  AES key wrapped with RSA-OAEP, SETUP opens the audio, control and timing UDP ports, SET_PARAMETER sets the volume
-  (dB to percent as amplitude), FLUSH clears, TEARDOWN ends.
-- The audio packets are decrypted (AES-128-CBC, IV reset per packet, the tail plain), decoded with symphonia's ALAC
-  decoder (magic cookie from the fmtp), put in order by a jitter buffer that asks once for a missing packet on the control
-  port and plays silence for it after about 0.4 s, and pushed as a live WAV stream into the engine.
+- shairplay runs on its own tokio runtime (two threads) next to the blocking renderer; RTSP on port 5000
+  (`--airplay-port`), announced with a hardware address from the UDN, so it stays as long as the UDN does.
+- A session's PCM (f32) becomes 16-bit and goes through a bounded queue to a writer thread, which feeds it as a live
+  WAV stream into the engine. shairplay's audio thread never waits; if the engine stalls, packets are dropped.
 - One engine for both: an AirPlay stream takes the player over (UPnP shows STOPPED); a UPnP Play takes it back, and the
-  AirPlay session drops its audio until the sender flushes. The volume is shared.
-- The sender's clock is not followed: the engine plays at its own pace behind its buffer (about two seconds, which is
-  what a sender expects). Fine for music, not for lip sync.
+  AirPlay session drops its audio until the sender flushes. A flush (pause, skip) stops the engine; the next samples
+  start a new stream. The session ending ends the stream.
+- The sender's volume slider sets the player volume, in software. No mixer of the system is touched.
 
-The RSA key is the private key of the AirPort Express, read out of its firmware long ago and carried by every free
-AirPlay receiver (here taken from shairport-sync, `src/airplay/airport-express.pem`); without it no sender plays to a
-receiver.
-
-Tested: `airplay::tests::an_airplay_sender_plays_through_to_the_engine` is a sender in the test (challenge checked against
-the public key, encrypted ALAC, one packet held back and resent on request, every sample out of the engine in order).
-On the box a sender script played a 440 Hz sine; the DSO saw it at the output at the level the mixer setting predicts.
+Tested: `airplay::tests` drive the adapter on the null output (every sample out in order, flush, volume, UPnP taking the
+engine back). On the box a sender script played a 440 Hz sine through shairplay; the DSO saw 442 Hz at −18.6 dBV at the
+output (mixer 100 %, sender volume 0 dB).
 
 ## Not yet
 
 - **Streaming while fetching.** A song is there in well under a second on the LAN, an audiobook part of 500 MB is not:
   start playing from the first bytes, seek by HTTP Range.
 - **Internet radio** (endless streams) through `Engine::load_stream`.
-- **AirPlay 2** (multi-room, pairing, PTP timing) and AirPlay metadata (title, cover, progress).
+- **AirPlay 2** (shairplay feature `ap2`: pairing, buffered AAC) and the metadata shairplay hands over (title, cover,
+  progress) for the app.
 - Google Cast is not possible: a Cast receiver needs a device certificate from Google. Android phones reach the box with
   any UPnP app (BubbleUPnP, the Psalms app).

@@ -44,7 +44,7 @@ pub struct Config {
     pub cache: PathBuf,
     /// Run SSDP (off in tests).
     pub ssdp: bool,
-    /// AirPlay: the RTSP port (0 picks one), or `None` for no AirPlay. Announced over mDNS when `ssdp` is on.
+    /// AirPlay: the RTSP port, or `None` for no AirPlay.
     pub airplay: Option<u16>,
 }
 
@@ -118,10 +118,8 @@ impl Renderer {
                 player.clone(),
                 airplay::Config {
                     name: config.friendly_name.clone(),
-                    ip: config.ip,
                     port,
                     device_id: airplay::device_id_from_udn(&config.udn),
-                    mdns: config.ssdp,
                 },
             )?),
             None => None,
