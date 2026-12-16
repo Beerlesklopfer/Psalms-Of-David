@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "psalm-renderer"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/Beerlesklopfer/Psalms-Of-David"
+description = "UPnP/DLNA media renderer for the Abraham Box: phones and other control points play their music on it"
+
+[[bin]]
+name = "psalm-renderer"
+path = "src/main.rs"
+
+[dependencies]
+psalm-audio = { path = "../audio" }
+signal-hook = "0.3"
+socket2 = { version = "0.6", features = ["all"] }
+tiny_http = "0.12"
+ureq = "3"
+uuid = { version = "1", features = ["v4", "v5"] }
+
+[dev-dependencies]
+tiny_http = "0.12"

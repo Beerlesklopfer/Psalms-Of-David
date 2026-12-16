@@ -1,0 +1,122 @@
+// SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! A UPnP/DLNA MediaRenderer on psalm-audio: phones (BubbleUPnP, the Psalms app, Windows "Play to", …) find it on the
+//! LAN and play their music on it. Described in `docs/spec-renderer.md`.
+//!
+//! [`Renderer::start`] runs everything: the HTTP server (descriptions, SOAP control, eventing), SSDP discovery and a
+//! thread that follows the engine. Dropping the renderer says goodbye on the network and stops.
+
+pub mod description;
+pub mod gena;
+pub mod http;
+pub mod media;
+pub mod player;
+pub mod soap;
+pub mod ssdp;
+
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use psalm_audio::Engine;
+
+use crate::description::{AV_TRANSPORT, RENDERING_CONTROL};
+use crate::gena::Events;
+use crate::http::{Context, HttpServer};
+use crate::player::Player;
+use crate::ssdp::Ssdp;
+
+pub struct Config {
+    /// Name shown in the control points, e.g. "Abraham Box".
+    pub friendly_name: String,
+    /// `uuid:…`; keep it the same across restarts so that control points remember the renderer.
+    pub udn: String,
+    /// Address the description URL is built on and SSDP runs on.
+    pub ip: Ipv4Addr,
+    /// HTTP port; 0 picks a free one.
+    pub port: u16,
+    /// Folder for the fetched files.
+    pub cache: PathBuf,
+    /// Run SSDP (off in tests).
+    pub ssdp: bool,
+}
+
+/// A stable UDN for this machine and name (UUID v5 of the machine id).
+pub fn stable_udn(friendly_name: &str) -> String {
+    let machine = std::fs::read_to_string("/etc/machine-id")
+        .or_else(|_| std::fs::read_to_string("/var/lib/dbus/machine-id"))
+        .unwrap_or_else(|_| std::env::var("HOSTNAME").unwrap_or_default());
+    let seed = format!("psalm-renderer:{}:{friendly_name}", machine.trim());
+    format!("uuid:{}", uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, seed.as_bytes()))
+}
+
+pub struct Renderer {
+    pub player: Arc<Player>,
+    pub events: Arc<Events>,
+    /// URL of the device description.
+    pub location: String,
+    stop: Arc<AtomicBool>,
+    ticker: Option<JoinHandle<()>>,
+    // Dropped in this order: SSDP says goodbye first, then HTTP stops.
+    ssdp: Option<Ssdp>,
+    http: Option<HttpServer>,
+}
+
+impl Renderer {
+    pub fn start(engine: Engine, config: Config) -> io::Result<Renderer> {
+        let player = Player::new(engine, &config.cache)?;
+        let events = Arc::new(Events::new());
+        {
+            let (events, weak) = (events.clone(), Arc::downgrade(&player));
+            player.set_on_change(Box::new(move || {
+                if let Some(p) = weak.upgrade() {
+                    events.notify("/AVTransport", &http::initial_event(&p, AV_TRANSPORT));
+                    events.notify("/RenderingControl", &http::initial_event(&p, RENDERING_CONTROL));
+                }
+            }));
+        }
+        let ctx = Arc::new(Context {
+            player: player.clone(),
+            events: events.clone(),
+            friendly_name: config.friendly_name.clone(),
+            udn: config.udn.clone(),
+        });
+        let http = HttpServer::start(SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.port)), ctx)?;
+        let location = format!("http://{}:{}/description.xml", config.ip, http.port);
+        let ssdp = if config.ssdp { Some(Ssdp::start(config.ip, &config.udn, &location)?) } else { None };
+        let stop = Arc::new(AtomicBool::new(false));
+        let ticker = {
+            let (stop, player) = (stop.clone(), Arc::downgrade(&player));
+            thread::spawn(move || {
+                while !stop.load(Ordering::Acquire) {
+                    match player.upgrade() {
+                        Some(p) => p.tick(),
+                        None => break,
+                    }
+                    thread::sleep(Duration::from_millis(200));
+                }
+            })
+        };
+        Ok(Renderer { player, events, location, stop, ticker: Some(ticker), ssdp, http: Some(http) })
+    }
+
+    /// The HTTP port in use.
+    pub fn port(&self) -> u16 {
+        self.http.as_ref().map_or(0, |h| h.port)
+    }
+}
+
+impl Drop for Renderer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(t) = self.ticker.take() {
+            let _ = t.join();
+        }
+        drop(self.ssdp.take());
+        drop(self.http.take());
+    }
+}
