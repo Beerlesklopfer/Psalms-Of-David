@@ -249,3 +249,14 @@ fn a_failed_fetch_stops_with_error() {
     assert_eq!(status, "ERROR_OCCURRED");
     assert_eq!(state(&base), "STOPPED");
 }
+
+#[test]
+fn udn_file_is_made_once_and_kept() {
+    let dir = tempdir::Dir::new();
+    let path = dir.path.join("persist/renderer-udn");
+    let first = psalm_renderer::udn_from_file(&path).unwrap();
+    assert!(first.starts_with("uuid:") && first.len() == 41, "{first}");
+    assert_eq!(psalm_renderer::udn_from_file(&path).unwrap(), first);
+    std::fs::write(&path, "garbage").unwrap();
+    assert_ne!(psalm_renderer::udn_from_file(&path).unwrap(), first, "a broken file is replaced");
+}

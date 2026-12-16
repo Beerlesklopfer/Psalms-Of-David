@@ -23,7 +23,9 @@ after it, in the same binary, on the same player.
 - **Eventing (GENA)**: SUBSCRIBE, renewal, UNSUBSCRIBE; `LastChange` of AVTransport and RenderingControl with the whole
   evented state after every change and as the initial event.
 
-The UDN is a UUID v5 of the machine id and the name, so a phone recognises the box after a restart.
+The UDN is a UUID v5 of the machine id and the name, so a phone recognises the box after a restart. On the box the
+root file system (and `/etc/machine-id` with it) is replaced by every update, so there it is kept in a file on the data
+partition instead (`--udn-file`, made once with a random UUID).
 
 ## How it plays
 
@@ -37,7 +39,7 @@ Volume is the engine's stream volume (0–100 → 0.0–1.0); mute sets it to 0 
 ## Running it
 
 ```
-psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--null]
+psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--null]
 ```
 
 Features: `pipewire` (default) for the desktop, `alsa` for the box. Built with `--no-default-features --features alsa` it

@@ -54,6 +54,27 @@ pub fn stable_udn(friendly_name: &str) -> String {
     format!("uuid:{}", uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, seed.as_bytes()))
 }
 
+/// The UDN kept in `path`; on the first call a random one is made and saved there. For a box whose root file system
+/// (and with it `/etc/machine-id`) is replaced by every update.
+pub fn udn_from_file(path: &std::path::Path) -> io::Result<String> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let text = text.trim();
+        if let Some(id) = text.strip_prefix("uuid:")
+            && uuid::Uuid::parse_str(id).is_ok()
+        {
+            return Ok(text.to_owned());
+        }
+    }
+    let udn = format!("uuid:{}", uuid::Uuid::new_v4());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, format!("{udn}\n"))?;
+    std::fs::rename(&tmp, path)?;
+    Ok(udn)
+}
+
 pub struct Renderer {
     pub player: Arc<Player>,
     pub events: Arc<Events>,

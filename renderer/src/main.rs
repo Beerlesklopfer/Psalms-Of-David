@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--null]`
+//! `psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--null]`
 //!
 //! Runs the UPnP/DLNA renderer until SIGINT or SIGTERM.
 
@@ -11,10 +11,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use psalm_audio::{Engine, NullMode, NullOptions};
-use psalm_renderer::{Config, Renderer, ssdp, stable_udn};
+use psalm_renderer::{Config, Renderer, ssdp, stable_udn, udn_from_file};
 
 const USAGE: &str =
-    "usage: psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--null]";
+    "usage: psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--null]";
 
 fn main() {
     let mut name = None;
@@ -24,6 +24,7 @@ fn main() {
     let mut target = None;
     let mut null = false;
     let mut alsa: Option<String> = None;
+    let mut udn_file: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| fail(&format!("{a} needs a value")));
@@ -35,6 +36,7 @@ fn main() {
             "--target" => target = Some(value()),
             "--null" => null = true,
             "--alsa" => alsa = Some(value()),
+            "--udn-file" => udn_file = Some(PathBuf::from(value())),
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return;
@@ -55,7 +57,10 @@ fn main() {
     let engine = if null { Engine::start_null(NullOptions { mode: NullMode::Realtime, file: None }) } else { start_output(target, alsa) }
         .unwrap_or_else(|e| fail(&format!("audio: {e}")));
 
-    let udn = stable_udn(&friendly_name);
+    let udn = match &udn_file {
+        Some(path) => udn_from_file(path).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display()))),
+        None => stable_udn(&friendly_name),
+    };
     let renderer = Renderer::start(engine, Config { friendly_name: friendly_name.clone(), udn: udn.clone(), ip, port, cache, ssdp: true })
         .unwrap_or_else(|e| fail(&format!("cannot start: {e}")));
     println!("psalm-renderer: \"{friendly_name}\" {udn} at {}", renderer.location);
