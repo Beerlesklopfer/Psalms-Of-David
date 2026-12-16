@@ -92,6 +92,9 @@ pub struct Player {
     next_gen: AtomicU64,
     files: AtomicU64,
     on_change: OnceLock<OnChange>,
+    /// Who plays on the engine: bumped by every UPnP load and by every [`Player::take_over`]. A source that took the
+    /// engine over (AirPlay) stops feeding it when the value is no longer its own.
+    owner: AtomicU64,
 }
 
 impl Player {
@@ -128,6 +131,7 @@ impl Player {
             next_gen: AtomicU64::new(0),
             files: AtomicU64::new(0),
             on_change: OnceLock::new(),
+            owner: AtomicU64::new(0),
         }))
     }
 
@@ -148,6 +152,29 @@ impl Player {
 
     pub fn engine(&self) -> &Engine {
         &self.engine
+    }
+
+    /// Another source (AirPlay) takes the engine over: what UPnP played stops, the transport shows STOPPED. Returns the
+    /// owner value; the source plays only while [`Player::owns`] says so, until UPnP plays again.
+    pub fn take_over(&self) -> u64 {
+        let epoch = self.owner.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut inner = self.lock();
+        inner.want_play = false;
+        inner.loaded = false;
+        let changed = matches!(inner.transport, Transport::Playing | Transport::Paused | Transport::Transitioning);
+        if changed {
+            inner.transport = Transport::Stopped;
+        }
+        drop(inner);
+        if changed {
+            self.changed();
+        }
+        epoch
+    }
+
+    /// Does the source that took the engine over with `epoch` still own it?
+    pub fn owns(&self, epoch: u64) -> bool {
+        self.owner.load(Ordering::Acquire) == epoch
     }
 
     // ---- AVTransport ----
@@ -199,6 +226,7 @@ impl Player {
             _ => {}
         }
         if inner.loaded {
+            self.owner.fetch_add(1, Ordering::AcqRel);
             self.engine.play();
             inner.transport = Transport::Playing;
         } else if let Some(file) = inner.current.file.clone() {
@@ -296,6 +324,7 @@ impl Player {
     }
 
     fn load(&self, inner: &mut Inner, file: &Path, start: Duration, play: bool) {
+        self.owner.fetch_add(1, Ordering::AcqRel);
         let title = media::didl_title(&inner.current.meta).unwrap_or_else(|| "UPnP".to_owned());
         let name = match media::didl_artist(&inner.current.meta) {
             Some(artist) => format!("{title} - {artist}"),
@@ -408,7 +437,7 @@ impl Player {
         let track = self.engine.track_generation();
         if track != inner.seen_track {
             inner.seen_track = track;
-            if !inner.next.uri.is_empty() {
+            if inner.loaded && !inner.next.uri.is_empty() {
                 remove(inner.current.file.take());
                 inner.current = std::mem::take(&mut inner.next);
                 self.next_gen.fetch_add(1, Ordering::AcqRel);

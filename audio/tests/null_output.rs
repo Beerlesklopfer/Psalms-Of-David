@@ -389,3 +389,50 @@ fn the_samples_can_also_go_to_a_file() {
     drop(e); // flushes the file
     assert_eq!(std::fs::metadata(&out).unwrap().len(), 8000 * 2 * 4);
 }
+
+/// A live PCM stream (AirPlay): a WAV header whose sizes are left open, then 16-bit samples as they arrive. The engine
+/// plays every sample of it and ends when the stream ends.
+#[test]
+fn an_open_ended_wav_stream_plays_pcm_as_it_arrives() {
+    let (e, capture) = fast();
+    e.load_stream(true, "pcm").unwrap();
+    let mut header = Vec::new();
+    header.extend_from_slice(b"RIFF");
+    header.extend_from_slice(&u32::MAX.to_le_bytes());
+    header.extend_from_slice(b"WAVEfmt ");
+    header.extend_from_slice(&16u32.to_le_bytes());
+    header.extend_from_slice(&1u16.to_le_bytes());
+    header.extend_from_slice(&2u16.to_le_bytes());
+    header.extend_from_slice(&RATE.to_le_bytes());
+    header.extend_from_slice(&(RATE * 4).to_le_bytes());
+    header.extend_from_slice(&4u16.to_le_bytes());
+    header.extend_from_slice(&16u16.to_le_bytes());
+    header.extend_from_slice(b"data");
+    header.extend_from_slice(&(u32::MAX - 36).to_le_bytes());
+    let frames = 3 * RATE as u64;
+    let expected = sine(0, frames, 2, 440.0);
+    let mut pcm = Vec::new();
+    for s in &expected {
+        pcm.extend_from_slice(&((s * 32767.0).round() as i16).to_le_bytes());
+    }
+    let mut data = header;
+    data.extend_from_slice(&pcm);
+    // 352 frames per packet, like AirPlay.
+    for chunk in data.chunks(352 * 4) {
+        let mut rest = chunk;
+        while !rest.is_empty() {
+            let n = e.stream_push(rest).unwrap();
+            rest = &rest[n..];
+            if n == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+    e.stream_end().unwrap();
+    assert!(wait_state(&e, State::Ended, 10), "ended, was {:?}: {:?}", e.state(), e.error());
+    let played = capture.samples();
+    assert_eq!(played.len(), expected.len(), "every sample");
+    let worst = played.iter().zip(&expected).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(worst < 1.0 / 16384.0, "16-bit exact, worst error {worst}");
+    assert_eq!(e.rate(), RATE);
+}

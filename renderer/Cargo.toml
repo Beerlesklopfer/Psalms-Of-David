@@ -21,12 +21,19 @@ pipewire = ["psalm-audio/pipewire"]
 alsa = ["psalm-audio/alsa"]
 
 [dependencies]
+aes = "0.8"
+base64 = "0.22"
+mdns-sd = "0.21"
 psalm-audio = { path = "../audio", default-features = false }
+rsa = "0.9"
+sha1 = "0.10"
 signal-hook = "0.3"
 socket2 = { version = "0.6", features = ["all"] }
+symphonia = { version = "0.6", default-features = false, features = ["alac"] }
 tiny_http = "0.12"
 ureq = "3"
 uuid = { version = "1", features = ["v4", "v5"] }
 
 [dev-dependencies]
+rand_core = { version = "0.6", features = ["getrandom"] }
 tiny_http = "0.12"

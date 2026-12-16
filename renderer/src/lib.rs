@@ -6,6 +6,7 @@
 //! [`Renderer::start`] runs everything: the HTTP server (descriptions, SOAP control, eventing), SSDP discovery and a
 //! thread that follows the engine. Dropping the renderer says goodbye on the network and stops.
 
+pub mod airplay;
 pub mod description;
 pub mod gena;
 pub mod http;
@@ -43,6 +44,8 @@ pub struct Config {
     pub cache: PathBuf,
     /// Run SSDP (off in tests).
     pub ssdp: bool,
+    /// AirPlay: the RTSP port (0 picks one), or `None` for no AirPlay. Announced over mDNS when `ssdp` is on.
+    pub airplay: Option<u16>,
 }
 
 /// A stable UDN for this machine and name (UUID v5 of the machine id).
@@ -82,6 +85,7 @@ pub struct Renderer {
     pub location: String,
     stop: Arc<AtomicBool>,
     ticker: Option<JoinHandle<()>>,
+    airplay: Option<airplay::AirPlay>,
     // Dropped in this order: SSDP says goodbye first, then HTTP stops.
     ssdp: Option<Ssdp>,
     http: Option<HttpServer>,
@@ -109,6 +113,19 @@ impl Renderer {
         let http = HttpServer::start(SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.port)), ctx)?;
         let location = format!("http://{}:{}/description.xml", config.ip, http.port);
         let ssdp = if config.ssdp { Some(Ssdp::start(config.ip, &config.udn, &location)?) } else { None };
+        let airplay = match config.airplay {
+            Some(port) => Some(airplay::AirPlay::start(
+                player.clone(),
+                airplay::Config {
+                    name: config.friendly_name.clone(),
+                    ip: config.ip,
+                    port,
+                    device_id: airplay::device_id_from_udn(&config.udn),
+                    mdns: config.ssdp,
+                },
+            )?),
+            None => None,
+        };
         let stop = Arc::new(AtomicBool::new(false));
         let ticker = {
             let (stop, player) = (stop.clone(), Arc::downgrade(&player));
@@ -122,7 +139,12 @@ impl Renderer {
                 }
             })
         };
-        Ok(Renderer { player, events, location, stop, ticker: Some(ticker), ssdp, http: Some(http) })
+        Ok(Renderer { player, events, location, stop, ticker: Some(ticker), airplay, ssdp, http: Some(http) })
+    }
+
+    /// The AirPlay (RTSP) port, if AirPlay runs.
+    pub fn airplay_port(&self) -> Option<u16> {
+        self.airplay.as_ref().map(|a| a.port)
     }
 
     /// The HTTP port in use.
@@ -137,6 +159,7 @@ impl Drop for Renderer {
         if let Some(t) = self.ticker.take() {
             let _ = t.join();
         }
+        drop(self.airplay.take());
         drop(self.ssdp.take());
         drop(self.http.take());
     }

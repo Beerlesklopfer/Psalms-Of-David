@@ -36,6 +36,9 @@ pub struct Source {
     pub duration: Option<Duration>,
     /// Frames to drop from the start of the decoded audio: a seek lands on a packet boundary at or before the requested time.
     skip: u64,
+    /// A pushed stream: when the sender has ended it, a container that expected more (a WAV whose sizes were left open
+    /// for a live PCM stream) has simply reached its end.
+    live: bool,
 }
 
 impl Source {
@@ -67,7 +70,9 @@ impl Source {
                 Some(reason) => Error::Decode(reason),
                 None => stream_error(e),
             })?;
-        Self::start(format, Duration::ZERO)
+        let (mut source, first) = Self::start(format, Duration::ZERO)?;
+        source.live = true;
+        Ok((source, first))
     }
 
     fn start(mut format: Box<dyn FormatReader>, start: Duration) -> Result<(Source, Vec<f32>), Error> {
@@ -104,7 +109,7 @@ impl Source {
             };
         }
 
-        let mut source = Source { format, decoder, track_id, scratch: Vec::new(), rate: 0, channels: 0, duration, skip };
+        let mut source = Source { format, decoder, track_id, scratch: Vec::new(), rate: 0, channels: 0, duration, skip, live: false };
         if !start.is_zero() {
             source.decoder.reset();
         }
@@ -118,6 +123,7 @@ impl Source {
             let packet = match self.format.next_packet() {
                 Ok(Some(p)) => p,
                 Ok(None) => return Ok(None),
+                Err(DecodeError::IoError(e)) if self.live && e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
                 Err(e) => return Err(Error::Decode(e.to_string())),
             };
             if packet.track_id != self.track_id {
