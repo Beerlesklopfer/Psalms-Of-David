@@ -6,20 +6,19 @@
 //! module is the adapter between it and the player: the decoded PCM of a session goes as a live WAV stream into the same
 //! engine the UPnP renderer uses, and the sender's volume slider sets the same volume.
 //!
-//! - A session takes the engine over when its first samples arrive ([`Player::take_over`]); UPnP then shows STOPPED.
+//! - A session is a [`LiveStream`]: it takes the engine over when its first samples arrive; UPnP then shows STOPPED.
 //!   A UPnP Play takes it back: the session drops its audio until the sender flushes (pause, skip) and starts again.
-//! - shairplay delivers from its audio thread, which must not wait: the samples go through a bounded queue to a writer
-//!   thread that feeds the engine. If the engine stalls, the queue is full and packets are dropped, not shairplay held.
+//! - shairplay delivers from its audio thread, which must not wait: the samples go through the live stream's bounded
+//!   queue to its writer thread. If the engine stalls, packets are dropped, not shairplay held.
 //! - The volume is applied in software by the engine; no mixer of the system is touched.
 
 use std::io;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
-use std::thread;
 use std::time::Duration;
 
 use shairplay::{AudioFormat, AudioHandler, AudioSession, RaopServer};
 
+use crate::live::LiveStream;
 use crate::player::Player;
 
 /// Chunks the queue between shairplay and the engine holds (a chunk is one packet, about 8 ms): a bit over two seconds.
@@ -100,23 +99,14 @@ impl AudioHandler for Handler {
     }
 }
 
-enum Msg {
-    Pcm(Vec<u8>),
-    Flush,
-}
-
-/// One AirPlay stream: hands the samples to its writer thread.
+/// One AirPlay stream: hands the samples to its live stream.
 pub struct Session {
-    tx: SyncSender<Msg>,
+    stream: LiveStream,
 }
 
 impl Session {
     fn start(player: Arc<Player>, rate: u32, channels: u16) -> Session {
-        let (tx, rx) = sync_channel(QUEUE);
-        let _ = thread::Builder::new()
-            .name("airplay-writer".into())
-            .spawn(move || Writer { player, rate, channels, epoch: None, lost: false }.run(rx));
-        Session { tx }
+        Session { stream: LiveStream::start(player, rate, channels, QUEUE, "AirPlay") }
     }
 }
 
@@ -126,104 +116,12 @@ impl AudioSession for Session {
         for s in samples {
             pcm.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
         }
-        match self.tx.try_send(Msg::Pcm(pcm)) {
-            Ok(()) | Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {}
-        }
+        self.stream.push(pcm);
     }
 
     fn audio_flush(&mut self) {
-        let _ = self.tx.try_send(Msg::Flush);
+        self.stream.flush();
     }
-}
-
-/// Feeds the engine from the queue of one session; ends the stream when the session is dropped.
-struct Writer {
-    player: Arc<Player>,
-    rate: u32,
-    channels: u16,
-    /// The owner value from taking the engine over, while the stream is ours.
-    epoch: Option<u64>,
-    /// UPnP took the engine back: drop the audio until a flush.
-    lost: bool,
-}
-
-impl Writer {
-    fn run(mut self, rx: Receiver<Msg>) {
-        while let Ok(msg) = rx.recv() {
-            match msg {
-                Msg::Pcm(pcm) => self.push(&pcm),
-                Msg::Flush => {
-                    if let Some(e) = self.epoch.take()
-                        && self.player.owns(e)
-                    {
-                        self.player.engine().stop();
-                    }
-                    self.lost = false;
-                }
-            }
-        }
-        if let Some(e) = self.epoch.take()
-            && self.player.owns(e)
-        {
-            let _ = self.player.engine().stream_end();
-        }
-    }
-
-    fn push(&mut self, pcm: &[u8]) {
-        if self.lost {
-            return;
-        }
-        let engine = self.player.engine();
-        let epoch = match self.epoch {
-            Some(e) if self.player.owns(e) => e,
-            Some(_) => {
-                self.epoch = None;
-                self.lost = true;
-                return;
-            }
-            None => {
-                let e = self.player.take_over();
-                if engine.load_stream(true, "AirPlay").is_err() {
-                    return;
-                }
-                self.epoch = Some(e);
-                self.write(&wav_header(self.rate, self.channels), e);
-                e
-            }
-        };
-        self.write(pcm, epoch);
-    }
-
-    /// Pushes all of `data`, waiting while the engine's queue is full, as long as the engine is ours.
-    fn write(&self, mut data: &[u8], epoch: u64) {
-        let engine = self.player.engine();
-        while !data.is_empty() && self.player.owns(epoch) {
-            match engine.stream_push(data) {
-                Ok(0) => thread::sleep(Duration::from_millis(5)),
-                Ok(n) => data = &data[n..],
-                Err(_) => return,
-            }
-        }
-    }
-}
-
-/// A WAV header for 16-bit PCM whose sizes are left open: the engine reads it as a live stream.
-fn wav_header(rate: u32, channels: u16) -> Vec<u8> {
-    let block = channels * 2;
-    let mut h = Vec::with_capacity(44);
-    h.extend_from_slice(b"RIFF");
-    h.extend_from_slice(&u32::MAX.to_le_bytes());
-    h.extend_from_slice(b"WAVEfmt ");
-    h.extend_from_slice(&16u32.to_le_bytes());
-    h.extend_from_slice(&1u16.to_le_bytes());
-    h.extend_from_slice(&channels.to_le_bytes());
-    h.extend_from_slice(&rate.to_le_bytes());
-    h.extend_from_slice(&(rate * u32::from(block)).to_le_bytes());
-    h.extend_from_slice(&block.to_le_bytes());
-    h.extend_from_slice(&16u16.to_le_bytes());
-    h.extend_from_slice(b"data");
-    h.extend_from_slice(&(u32::MAX - 36).to_le_bytes());
-    h
 }
 
 #[cfg(test)]
@@ -232,6 +130,7 @@ mod tests {
     use crate::player::Transport;
     use psalm_audio::{Engine, NullMode, NullOptions, State};
     use shairplay::AudioCodec;
+    use std::thread;
     use std::time::Instant;
 
     fn player(mode: NullMode) -> (Arc<Player>, Arc<psalm_audio::NullCapture>, std::path::PathBuf) {
@@ -346,13 +245,5 @@ mod tests {
         let a = device_id_from_udn("uuid:1e50a4da-169d-4299-b6b3-e58d0813bd32");
         assert_eq!(a, device_id_from_udn("uuid:1e50a4da-169d-4299-b6b3-e58d0813bd32"));
         assert_eq!(a[0] & 0x03, 0x02);
-    }
-
-    #[test]
-    fn the_wav_header_follows_the_format() {
-        let h = wav_header(48_000, 2);
-        assert_eq!(h.len(), 44);
-        assert_eq!(u32::from_le_bytes(h[24..28].try_into().unwrap()), 48_000);
-        assert_eq!(u32::from_le_bytes(h[28..32].try_into().unwrap()), 192_000);
     }
 }

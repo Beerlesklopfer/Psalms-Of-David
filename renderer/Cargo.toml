@@ -19,6 +19,8 @@ default = ["pipewire"]
 pipewire = ["psalm-audio/pipewire"]
 # Plain ALSA, for the Abraham Box (no PipeWire there).
 alsa = ["psalm-audio/alsa"]
+# Bluetooth A2DP sink through BlueZ (Linux only; on for the box). Needs libdbus.
+a2dp = ["dep:bt-classic-sbc", "dep:dbus", "dep:dbus-crossroads"]
 
 [dependencies]
 psalm-audio = { path = "../audio", default-features = false }
@@ -29,6 +31,11 @@ tiny_http = "0.12"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 ureq = "3"
 uuid = { version = "1", features = ["v4", "v5"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bt-classic-sbc = { version = "=0.0.6", optional = true }
+dbus = { version = "0.9", features = ["stdfd"], optional = true }
+dbus-crossroads = { version = "0.5", optional = true }
 
 [dev-dependencies]
 tiny_http = "0.12"

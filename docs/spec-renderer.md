@@ -5,8 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 # psalm-renderer: phones play on the Abraham Box
 
 The Abraham Box should play what a phone sends it, from Android and from iOS, without an app of ours on the phone.
-`renderer/` does both in one binary on one player: a UPnP/DLNA MediaRenderer (Android, any control point) and an
-AirPlay 1 receiver (iPhone, iPad, Mac: the AirPlay menu, no app).
+`renderer/` does it in one binary on one player: a UPnP/DLNA MediaRenderer (Android, any control point), an AirPlay 1
+receiver (iPhone, iPad, Mac: the AirPlay menu, no app) and, on Linux with BlueZ, a Bluetooth speaker (A2DP sink: any
+phone, paired like a speaker).
 
 ## What a phone sees
 
@@ -39,10 +40,11 @@ Volume is the engine's stream volume (0–100 → 0.0–1.0); mute sets it to 0 
 ## Running it
 
 ```
-psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--airplay-port <port>] [--no-airplay] [--null]
+psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--airplay-port <port>] [--no-airplay] [--no-bluetooth] [--null]
 ```
 
-Features: `pipewire` (default) for the desktop, `alsa` for the box. Built with `--no-default-features --features alsa` it
+Features: `pipewire` (default) for the desktop, `alsa` for the box, `a2dp` for the Bluetooth sink (Linux only, needs
+libdbus; off by default, on for the box: `--no-default-features --features alsa,a2dp`). Built with `--no-default-features --features alsa` it
 plays through ALSA (`default`, or the device of `--alsa` or `PSALM_ALSA_DEVICE`); with both, `--alsa <device>` picks
 ALSA.
 
@@ -71,6 +73,39 @@ pinned to an exact version. We do not keep an AirPlay implementation of our own.
 Tested: `airplay::tests` drive the adapter on the null output (every sample out in order, flush, volume, UPnP taking the
 engine back). On the box a sender script played a 440 Hz sine through shairplay; the DSO saw 442 Hz at −18.6 dBV at the
 output (mixer 100 %, sender volume 0 dB).
+
+## Bluetooth (A2DP sink)
+
+`src/a2dp.rs` (feature `a2dp`, Linux only) makes the renderer a Bluetooth speaker through BlueZ. There is no ready A2DP
+sink crate; BlueZ does the protocol (pairing, AVDTP, AVRCP), we only talk to its D-Bus API with the `dbus` crate (the one
+`bluer` is built on) and decode SBC with [bt-classic-sbc](https://crates.io/crates/bt-classic-sbc) (MIT/Apache-2.0,
+pure Rust, pinned; bit-exact against FFmpeg's SBC decoder). `bluer` itself is not used: its agent derives the IO
+capability from the callbacks it has, so a Just Works agent (`NoInputNoOutput`) that still authorizes A2DP cannot be
+built with it, and it has no media endpoints.
+
+- At start (and whenever bluetoothd comes back; it retries every 5 s) the first adapter is powered, discoverable and
+  pairable without timeout. An agent (`NoInputNoOutput`) lets phones pair without a PIN (Just Works) and authorizes A2DP,
+  AVRCP, AVDTP and AVCTP on every connection; other services (HID, PAN, OBEX) are refused, no device is marked trusted.
+  The name is BlueZ's (on the box the pretty hostname, "Abraham Box").
+- A `MediaEndpoint1` for the A2DP sink (`0000110b-…`) with SBC: 44.1 and 48 kHz, every channel mode, block length and
+  allocation, 4 and 8 subbands, bitpool 2–53. `SelectConfiguration` prefers 48 kHz, joint stereo, 16 blocks, 8 subbands,
+  loudness and the highest common bitpool (a phone's bitpool above 53 is cut to 53).
+- When the phone starts the stream the transport becomes `pending`; the renderer calls `TryAcquire` and reads the
+  socket: RTP (header, CSRCs, extension and padding skipped), the SBC payload header (frame count; fragmented frames are
+  dropped), then the frames. The PCM goes as a live stream into the engine, like AirPlay (`src/live.rs`, shared with
+  `airplay.rs`: bounded queue, writer thread, take-over, UPnP taking the engine back). Pause on the phone makes the
+  transport `idle`: the stream ends. A new format (rate, channels) starts a new stream.
+- Volume: when the phone uses AVRCP absolute volume, the transport's `Volume` (0–127) sets the player volume on a cubic
+  curve, as PipeWire maps it (64 → 13 %, 101 → 50 %). Phones without it scale the samples themselves.
+- `--no-bluetooth` switches it off.
+
+The box needs BlueZ with `bluetoothd`, the BCM43430A1 firmware patch and `/var/lib/bluetooth` on the data partition
+(the BSP does that); the renderer runs as root and talks to the system bus.
+
+Tested: `a2dp::tests` without hardware: RTP and SBC payload parsing, the capability check and configuration choice,
+the volume curve, the authorized services, an encoded sine decoded again (SNR > 40 dB), and the whole path from RTP
+packets to the null output (every decoded sample in order, broken packets skipped, UPnP taking the engine back). Not yet
+tested with a phone on the box.
 
 ## Not yet
 

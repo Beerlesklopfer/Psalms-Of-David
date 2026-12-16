@@ -6,10 +6,13 @@
 //! [`Renderer::start`] runs everything: the HTTP server (descriptions, SOAP control, eventing), SSDP discovery and a
 //! thread that follows the engine. Dropping the renderer says goodbye on the network and stops.
 
+#[cfg(all(target_os = "linux", feature = "a2dp"))]
+pub mod a2dp;
 pub mod airplay;
 pub mod description;
 pub mod gena;
 pub mod http;
+pub mod live;
 pub mod media;
 pub mod player;
 pub mod soap;
@@ -46,6 +49,8 @@ pub struct Config {
     pub ssdp: bool,
     /// AirPlay: the RTSP port, or `None` for no AirPlay.
     pub airplay: Option<u16>,
+    /// Bluetooth A2DP sink through BlueZ. Only in Linux builds with the feature `a2dp`; ignored otherwise.
+    pub a2dp: bool,
 }
 
 /// A stable UDN for this machine and name (UUID v5 of the machine id).
@@ -86,6 +91,8 @@ pub struct Renderer {
     stop: Arc<AtomicBool>,
     ticker: Option<JoinHandle<()>>,
     airplay: Option<airplay::AirPlay>,
+    #[cfg(all(target_os = "linux", feature = "a2dp"))]
+    a2dp: Option<a2dp::A2dp>,
     // Dropped in this order: SSDP says goodbye first, then HTTP stops.
     ssdp: Option<Ssdp>,
     http: Option<HttpServer>,
@@ -124,6 +131,8 @@ impl Renderer {
             )?),
             None => None,
         };
+        #[cfg(all(target_os = "linux", feature = "a2dp"))]
+        let a2dp = config.a2dp.then(|| a2dp::A2dp::start(player.clone()));
         let stop = Arc::new(AtomicBool::new(false));
         let ticker = {
             let (stop, player) = (stop.clone(), Arc::downgrade(&player));
@@ -137,13 +146,27 @@ impl Renderer {
                 }
             })
         };
-        Ok(Renderer { player, events, location, stop, ticker: Some(ticker), airplay, ssdp, http: Some(http) })
+        Ok(Renderer {
+            player,
+            events,
+            location,
+            stop,
+            ticker: Some(ticker),
+            airplay,
+            #[cfg(all(target_os = "linux", feature = "a2dp"))]
+            a2dp,
+            ssdp,
+            http: Some(http),
+        })
     }
 
     /// The AirPlay (RTSP) port, if AirPlay runs.
     pub fn airplay_port(&self) -> Option<u16> {
         self.airplay.as_ref().map(|a| a.port)
     }
+
+    /// Whether this build has the Bluetooth A2DP sink (Linux with the feature `a2dp`).
+    pub const A2DP: bool = cfg!(all(target_os = "linux", feature = "a2dp"));
 
     /// The HTTP port in use.
     pub fn port(&self) -> u16 {
@@ -157,6 +180,8 @@ impl Drop for Renderer {
         if let Some(t) = self.ticker.take() {
             let _ = t.join();
         }
+        #[cfg(all(target_os = "linux", feature = "a2dp"))]
+        drop(self.a2dp.take());
         drop(self.airplay.take());
         drop(self.ssdp.take());
         drop(self.http.take());

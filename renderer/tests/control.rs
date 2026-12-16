@@ -70,6 +70,7 @@ fn renderer(mode: NullMode) -> (Renderer, String, tempdir::Dir) {
             cache: dir.path.clone(),
             ssdp: false,
             airplay: None,
+            a2dp: false,
         },
     )
     .unwrap();

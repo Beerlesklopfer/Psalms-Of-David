@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--airplay-port <port>] [--no-airplay] [--null]`
+//! `psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--airplay-port <port>] [--no-airplay] [--no-bluetooth] [--null]`
 //!
 //! Runs the UPnP/DLNA renderer until SIGINT or SIGTERM.
 
@@ -14,7 +14,7 @@ use psalm_audio::{Engine, NullMode, NullOptions};
 use psalm_renderer::{Config, Renderer, ssdp, stable_udn, udn_from_file};
 
 const USAGE: &str =
-    "usage: psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--airplay-port <port>] [--no-airplay] [--null]";
+    "usage: psalm-renderer [--name <name>] [--ip <address>] [--port <port>] [--cache <folder>] [--target <sink>] [--alsa <device>] [--udn-file <file>] [--airplay-port <port>] [--no-airplay] [--no-bluetooth] [--null]";
 
 fn main() {
     let mut name = None;
@@ -26,6 +26,7 @@ fn main() {
     let mut alsa: Option<String> = None;
     let mut udn_file: Option<PathBuf> = None;
     let mut airplay: Option<u16> = Some(5000);
+    let mut a2dp = Renderer::A2DP;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| fail(&format!("{a} needs a value")));
@@ -40,6 +41,7 @@ fn main() {
             "--udn-file" => udn_file = Some(PathBuf::from(value())),
             "--airplay-port" => airplay = Some(value().parse().unwrap_or_else(|_| fail("--airplay-port needs a number"))),
             "--no-airplay" => airplay = None,
+            "--no-bluetooth" => a2dp = false,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return;
@@ -64,7 +66,7 @@ fn main() {
         Some(path) => udn_from_file(path).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display()))),
         None => stable_udn(&friendly_name),
     };
-    let renderer = Renderer::start(engine, Config { friendly_name: friendly_name.clone(), udn: udn.clone(), ip, port, cache, ssdp: true, airplay })
+    let renderer = Renderer::start(engine, Config { friendly_name: friendly_name.clone(), udn: udn.clone(), ip, port, cache, ssdp: true, airplay, a2dp })
         .unwrap_or_else(|e| fail(&format!("cannot start: {e}")));
     println!("psalm-renderer: \"{friendly_name}\" {udn} at {}", renderer.location);
     if let Some(port) = renderer.airplay_port() {
