@@ -251,6 +251,9 @@ struct Reader {
 impl Reader {
     fn start(fd: std::os::fd::OwnedFd, mtu: u16, player: Arc<Player>) -> std::io::Result<Reader> {
         let socket = socket2::Socket::from(fd);
+        // BlueZ hands the fd over non-blocking: a read would return at once and spin. Blocking with a timeout, the
+        // thread sleeps until a packet comes and still sees `stop` within 200 ms.
+        socket.set_nonblocking(false)?;
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
