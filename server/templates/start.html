@@ -28,7 +28,8 @@
 <h2>{{ t("start.server") }}</h2>
 <dl class="stats">
   <div class="stat"><dt>{{ t("overview.users") }}</dt><dd><a href="/admin/users">{{ overview.users }}</a></dd></div>
-  <div class="stat"><dt>{{ t("overview.unreleased") }}</dt><dd><a href="/admin/releases">{{ overview.unreleased_books }}</a></dd></div>
+  <div class="stat"><dt>{{ t("start.unrated") }}</dt><dd>{{ releases.unrated_audiobooks + releases.unrated_music }}</dd><p class="unit"><a href="/admin/books">{{ releases.unrated_audiobooks }} {{ t("start.audiobooks") }}</a> · <a href="/admin/music">{{ releases.unrated_music }} {{ t("start.music") }}</a></p><p class="unit">{{ t("start.unrated_hint") }}</p></div>
+  <div class="stat"><dt>{{ t("start.requests") }}</dt><dd><a href="/admin/releases">{{ releases.pending_requests }}</a></dd><p class="unit">{{ t("start.requests_hint") }}</p></div>
   <div class="stat"><dt>{{ t("start.open_codes") }}</dt><dd><a href="/admin/pairing">{{ open_codes }}</a></dd></div>
   <div class="stat"><dt>{{ t("overview.import") }}</dt><dd>{% if overview.import_enabled %}{{ t("overview.import.unlocked") }}{% else %}{{ t("overview.import.locked") }}{% endif %}</dd></div>
 </dl>

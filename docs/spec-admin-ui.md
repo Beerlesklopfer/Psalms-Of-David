@@ -28,8 +28,9 @@ The server has a **template engine for the administration interface**: the admin
 
 **Start page `/`** (decided 2026-12-21): needs no sign-in, is never cached (`no-store`). Everybody sees the state (the database answers or not), the
 version with git revision, the build time and how long the server has been running, and a button to sign in. A signed-in user also sees how much the
-library holds (audiobooks, music albums, e-books, podcasts, radio stations). An administrator besides sees the users, the books waiting for a release,
-the open pairing codes, the import state, the library folders with the free space of their disks, and a button to the administration.
+library holds (audiobooks, music albums, e-books, podcasts, radio stations). An administrator besides sees the users, the albums without an age rating
+(audiobooks and music apart, linked to their lists; only administrators see them), the requests for podcasts and radio stations that wait (linked to
+the page Releases), the open pairing codes, the import state, the library folders with the free space of their disks, and a button to the administration.
 Also for an administrator only, what David costs the machine: the process (memory now, of the machine's memory and the most so far; processor
 load now, since the previous look, and on average since the start; processor time; threads and open files; from `/proc/self`, Linux only) and
 David's own disk (the database, the data folder by folder, the free space on its disk; measured at most every ten minutes, `resources.rs`).

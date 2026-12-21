@@ -2738,6 +2738,8 @@ async fn the_start_page_shows_state_and_version_to_everybody_and_more_to_who_is_
     let r = send(&a, get("/", &Opts { cookie: Some(&cookie), ..Default::default() })).await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.body.contains("Audiobooks") && r.body.contains("Open pairing codes") && r.body.contains("href=\"/admin/\""), "{}", r.body);
+    // What waits: albums without an age rating (to the lists), and the requests for podcasts and stations (to the page Releases).
+    assert!(r.body.contains("Without an age rating") && r.body.contains("href=\"/admin/music\"") && r.body.contains("Requests waiting"), "{}", r.body);
     // And what David costs: the process and its own disk.
     assert!(r.body.contains("Processor time") && r.body.contains("Data folder") && r.body.contains("Database"), "{}", r.body);
     #[cfg(target_os = "linux")]

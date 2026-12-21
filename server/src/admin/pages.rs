@@ -1136,11 +1136,11 @@ impl AdminUi {
         let signed_in = view.me.is_some() && healthy;
         let admin = signed_in && view.me.is_some_and(|me| me.role == "admin");
         let library = if signed_in { Some(store.library_counts().await?) } else { None };
-        let (overview, open_codes, disks) = if admin {
+        let (overview, open_codes, disks, releases) = if admin {
             let (open_codes, _) = store.open_enrollments().await?;
-            (Some(store.overview().await?), open_codes, library_disks(store, zone.as_deref()).await?)
+            (Some(store.overview().await?), open_codes, library_disks(store, zone.as_deref()).await?, Some(store.release_counts().await?))
         } else {
-            (None, 0, LibraryDisks::default())
+            (None, 0, LibraryDisks::default(), None)
         };
         // What David costs the machine: only for an administrator, like the folders.
         let (process, disk) = if admin {
@@ -1164,6 +1164,7 @@ impl AdminUi {
                 library => library.map(Serde),
                 overview => overview.map(Serde),
                 open_codes => open_codes,
+                releases => releases.map(Serde),
                 disks => Serde(disks),
                 process => process.map(Serde),
                 disk => disk.map(Serde),

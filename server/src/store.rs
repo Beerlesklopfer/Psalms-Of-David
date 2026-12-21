@@ -142,6 +142,15 @@ pub struct LibraryCounts {
     pub stations: i64,
 }
 
+/// What waits for the administrator on the start page: albums without an age rating (only administrators see them) and
+/// podcasts and radio stations a user asked for (the page Releases).
+#[derive(Debug, Clone, Serialize)]
+pub struct ReleaseCounts {
+    pub unrated_audiobooks: i64,
+    pub unrated_music: i64,
+    pub pending_requests: i64,
+}
+
 /// What the overview page of the administration interface shows.
 #[derive(Debug, Clone, Serialize)]
 pub struct Overview {
@@ -450,6 +459,21 @@ impl Store {
             podcasts: row.try_get_by_index(3)?,
             stations: row.try_get_by_index(4)?,
         })
+    }
+
+    /// Albums without an age rating, by kind, and the requests for podcasts and stations that wait for a decision.
+    pub async fn release_counts(&self) -> Result<ReleaseCounts> {
+        let row = self
+            .db
+            .reader
+            .query_one_raw(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT (SELECT count(*) FROM book WHERE released = 0 AND kind = 'audiobook'), (SELECT count(*) FROM book WHERE released = 0 AND kind = 'music'), \
+                 (SELECT count(*) FROM subscription WHERE approved = 0) + (SELECT count(*) FROM station_favorite WHERE approved = 0)",
+            ))
+            .await?
+            .ok_or_else(|| Error::WriteFailed("count returned no row".into()))?;
+        Ok(ReleaseCounts { unrated_audiobooks: row.try_get_by_index(0)?, unrated_music: row.try_get_by_index(1)?, pending_requests: row.try_get_by_index(2)? })
     }
 
     pub async fn user_rows(&self) -> Result<Vec<UserRow>> {
