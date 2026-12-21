@@ -2708,12 +2708,35 @@ async fn healthz_answers_without_signing_in_and_says_only_the_state() {
 }
 
 #[tokio::test]
-async fn the_start_page_links_to_the_administration_without_signing_in() {
+async fn the_start_page_shows_state_and_version_to_everybody_and_more_to_who_is_signed_in() {
     let a = app().await;
+    // Without signing in: the state, the version, a way to sign in, and nothing of the library or the users.
     let r = send(&a, get("/", &Opts::default())).await;
     assert_eq!(r.status, StatusCode::OK);
-    assert!(r.body.contains("href=\"/admin/\""), "{}", r.body);
+    assert_eq!(r.header("cache-control"), Some("no-store"));
     assert!(r.header("set-cookie").is_none());
+    assert!(r.body.contains("state-ok") && r.body.contains(env!("CARGO_PKG_VERSION")), "{}", r.body);
+    assert!(r.body.contains("href=\"/admin/login\""), "{}", r.body);
+    for secret in ["Audiobooks", "Users", "/admin/pairing", "Boss"] {
+        assert!(!r.body.contains(secret), "{secret} without signing in: {}", r.body);
+    }
+
+    // A member sees the library, but not the users, the folders or the way to the administration.
+    let anna = a.store.create_profile("Anna", false).await.unwrap();
+    let token = a.store.create_session(anna, Role::Member, None).await.unwrap();
+    let cookie = format!("david_session={token}");
+    let r = send(&a, get("/", &Opts { cookie: Some(&cookie), ..Default::default() })).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains("Audiobooks") && r.body.contains("Radio stations"), "{}", r.body);
+    for secret in ["Open pairing codes", "Library folders", "href=\"/admin/\""] {
+        assert!(!r.body.contains(secret), "{secret} for a member: {}", r.body);
+    }
+
+    // An administrator also sees the server: users, releases, pairing codes, and the way to the administration.
+    let (cookie, _) = sign_in(&a).await;
+    let r = send(&a, get("/", &Opts { cookie: Some(&cookie), ..Default::default() })).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains("Audiobooks") && r.body.contains("Open pairing codes") && r.body.contains("href=\"/admin/\""), "{}", r.body);
 }
 
 #[tokio::test]

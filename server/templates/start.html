@@ -1,0 +1,46 @@
+{# SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
+   SPDX-License-Identifier: AGPL-3.0-or-later -#}{#- The start page (`/`): state and version for everybody, the library for a signed-in user,
+   the folders, users, releases and pairing codes for an administrator. -#}{% extends "base.html" %}{% set active = "start" %}
+
+{% block title %}{{ t("start.title") }}{% endblock %}
+
+{% block content %}
+<h1>{{ t("start.title") }}</h1>
+<dl class="stats">
+  <div class="stat"><dt>{{ t("start.state") }}</dt><dd class="{% if healthy %}state-ok{% else %}state-bad{% endif %}">{% if healthy %}{{ t("start.state.ok") }}{% else %}{{ t("start.state.bad") }}{% endif %}</dd></div>
+  <div class="stat"><dt>{{ t("start.version") }}</dt><dd>{{ version }} <code>{{ git }}</code></dd></div>
+  <div class="stat"><dt>{{ t("start.built") }}</dt><dd><code>{{ built }}</code></dd></div>
+  {% if uptime %}<div class="stat"><dt>{{ t("start.uptime") }}</dt><dd>{{ uptime }}</dd>{% if started %}<p class="unit">{{ t("start.since") }} {{ started }}</p>{% endif %}</div>{% endif %}
+</dl>
+
+{% if library %}
+<h2>{{ t("start.library") }}</h2>
+<dl class="stats">
+  <div class="stat"><dt>{{ t("start.audiobooks") }}</dt><dd>{{ library.audiobooks }}</dd></div>
+  <div class="stat"><dt>{{ t("start.music") }}</dt><dd>{{ library.music }}</dd></div>
+  <div class="stat"><dt>{{ t("start.ebooks") }}</dt><dd>{{ library.ebooks }}</dd></div>
+  <div class="stat"><dt>{{ t("start.podcasts") }}</dt><dd>{{ library.podcasts }}</dd></div>
+  <div class="stat"><dt>{{ t("start.stations") }}</dt><dd>{{ library.stations }}</dd></div>
+</dl>
+{% endif %}
+
+{% if overview %}
+<h2>{{ t("start.server") }}</h2>
+<dl class="stats">
+  <div class="stat"><dt>{{ t("overview.users") }}</dt><dd><a href="/admin/users">{{ overview.users }}</a></dd></div>
+  <div class="stat"><dt>{{ t("overview.unreleased") }}</dt><dd><a href="/admin/releases">{{ overview.unreleased_books }}</a></dd></div>
+  <div class="stat"><dt>{{ t("start.open_codes") }}</dt><dd><a href="/admin/pairing">{{ open_codes }}</a></dd></div>
+  <div class="stat"><dt>{{ t("overview.import") }}</dt><dd>{% if overview.import_enabled %}{{ t("overview.import.unlocked") }}{% else %}{{ t("overview.import.locked") }}{% endif %}</dd></div>
+</dl>
+{% if disks %}
+<h2>{{ t("start.folders") }}</h2>
+<table class="stack">
+  <thead><tr><th>{{ t("start.folder.kind") }}</th><th>{{ t("start.folder.path") }}</th><th>{{ t("start.folder.free") }}</th></tr></thead>
+  <tbody>{% for d in disks %}<tr><td>{{ t("start." ~ d.kind) }}</td><td><code>{{ d.folder }}</code></td><td>{% if d.free %}{{ d.free }}{% else %}{{ t("start.folder.missing") }}{% endif %}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+<p><a class="btn" href="/admin/">{{ t("start.admin") }}</a></p>
+{% elif not me %}
+<p><a class="btn" href="/admin/login">{{ t("start.sign_in") }}</a></p>
+{% endif %}
+{% endblock %}

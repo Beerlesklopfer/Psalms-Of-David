@@ -132,6 +132,16 @@ pub struct BookRow {
     pub owner: Option<String>,
 }
 
+/// What the start page shows a signed-in user about the library: how much there is of each kind.
+#[derive(Debug, Clone, Serialize)]
+pub struct LibraryCounts {
+    pub audiobooks: i64,
+    pub music: i64,
+    pub ebooks: i64,
+    pub podcasts: i64,
+    pub stations: i64,
+}
+
 /// What the overview page of the administration interface shows.
 #[derive(Debug, Clone, Serialize)]
 pub struct Overview {
@@ -418,6 +428,27 @@ impl Store {
             unreleased_books: row.try_get_by_index(1)?,
             unconfirmed_defaults: self.unconfirmed_defaults().await?,
             import_enabled: self.setting("import_enabled").await?.as_deref() == Some("1"),
+        })
+    }
+
+    /// How many audiobooks, music albums, e-books, podcasts and radio stations the library holds.
+    pub async fn library_counts(&self) -> Result<LibraryCounts> {
+        let row = self
+            .db
+            .reader
+            .query_one_raw(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT (SELECT count(*) FROM book WHERE kind = 'audiobook'), (SELECT count(*) FROM book WHERE kind = 'music'), \
+                 (SELECT count(*) FROM ebook), (SELECT count(*) FROM feed), (SELECT count(*) FROM station)",
+            ))
+            .await?
+            .ok_or_else(|| Error::WriteFailed("count returned no row".into()))?;
+        Ok(LibraryCounts {
+            audiobooks: row.try_get_by_index(0)?,
+            music: row.try_get_by_index(1)?,
+            ebooks: row.try_get_by_index(2)?,
+            podcasts: row.try_get_by_index(3)?,
+            stations: row.try_get_by_index(4)?,
         })
     }
 

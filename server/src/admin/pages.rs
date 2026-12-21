@@ -23,6 +23,7 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("login.html", include_str!("../../templates/login.html")),
     ("forgot.html", include_str!("../../templates/forgot.html")),
     ("overview.html", include_str!("../../templates/overview.html")),
+    ("start.html", include_str!("../../templates/start.html")),
     ("users.html", include_str!("../../templates/users.html")),
     ("books.html", include_str!("../../templates/books.html")),
     ("settings.html", include_str!("../../templates/settings.html")),
@@ -684,6 +685,32 @@ struct PersonalDashboard {
 }
 
 /// "2026-10-27 22:41" in the time zone of the server.
+/// One library folder on the start page: where it is and how much room is left on its disk.
+#[derive(Serialize)]
+struct LibraryDisk {
+    kind: &'static str,
+    folder: String,
+    free: Option<String>,
+}
+
+/// The configured library folders (audiobooks, music, photos, e-books) with the free space of each.
+async fn library_disks(store: &Store) -> Result<Vec<LibraryDisk>> {
+    let mut out = Vec::new();
+    for (kind, key) in [("audiobooks", "import_roots"), ("music", "music_roots"), ("photos", "photo_roots"), ("ebooks", "ebook_roots")] {
+        let folders: Vec<String> = store.setting(key).await?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        for folder in folders {
+            let free = crate::diskspace::free_bytes(Path::new(&folder)).map(gib);
+            out.push(LibraryDisk { kind, folder, free });
+        }
+    }
+    Ok(out)
+}
+
+/// Bytes as gigabytes with one decimal: `12.3 GB`.
+fn gib(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+}
+
 fn stamp(ms: i64, zone: Option<&str>) -> String {
     let Ok(ts) = jiff::Timestamp::from_millisecond(ms) else { return String::new() };
     let zoned = match zone.map(|z| ts.in_tz(z)) {
@@ -1022,6 +1049,43 @@ impl AdminUi {
         let zone = store.setting("time_zone").await?;
         let open_until = open_until.map(|ms| stamp(ms, zone.as_deref())).unwrap_or_default();
         self.render("overview.html", context! { data => Serde(data), open_codes => open_codes, open_until => open_until, access => crate::access::current(store).await.map(Serde), ..view.into().context() })
+    }
+
+    /// The start page (`/`). Everybody sees whether the server is well and which version runs; a signed-in
+    /// user also how much the library holds, an administrator besides the free space of the library folders,
+    /// the users, what waits for a release and the open pairing codes.
+    pub async fn start<'a>(&self, store: &Store, view: impl Into<View<'a>>) -> Result<String> {
+        let view = view.into();
+        let healthy = store.healthy().await;
+        let zone = if healthy { store.setting("time_zone").await.ok().flatten() } else { None };
+        let started = crate::buildinfo::started_at();
+        let uptime = started.map(|ms| countdown_text(((crate::store::now_ms() - ms) / 1000).max(0)));
+        let started = started.map(|ms| stamp(ms, zone.as_deref()));
+        let signed_in = view.me.is_some() && healthy;
+        let admin = signed_in && view.me.is_some_and(|me| me.role == "admin");
+        let library = if signed_in { Some(store.library_counts().await?) } else { None };
+        let (overview, open_codes, disks) = if admin {
+            let (open_codes, _) = store.open_enrollments().await?;
+            (Some(store.overview().await?), open_codes, library_disks(store).await?)
+        } else {
+            (None, 0, Vec::new())
+        };
+        self.render(
+            "start.html",
+            context! {
+                healthy => healthy,
+                version => crate::buildinfo::VERSION,
+                git => crate::buildinfo::GIT,
+                built => crate::buildinfo::BUILT,
+                started => started,
+                uptime => uptime,
+                library => library.map(Serde),
+                overview => overview.map(Serde),
+                open_codes => open_codes,
+                disks => Serde(disks),
+                ..view.context()
+            },
+        )
     }
 
     pub async fn users<'a>(&self, store: &Store, view: impl Into<View<'a>>) -> Result<String> {

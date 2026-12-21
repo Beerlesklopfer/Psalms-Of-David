@@ -26,6 +26,11 @@ The server has a **template engine for the administration interface**: the admin
 | Settings | `admin` | role policies and settings; **proposals are shown as unconfirmed** with a button to confirm; time zone |
 | Dashboard | `admin` | (formerly "Overview"; the menu item and the page are the dashboard) number of unreleased books, unconfirmed proposals, import state, server id and address |
 
+**Start page `/`** (decided 2026-12-21): needs no sign-in, is never cached (`no-store`). Everybody sees the state (the database answers or not), the
+version with git revision, the build time and how long the server has been running, and a button to sign in. A signed-in user also sees how much the
+library holds (audiobooks, music albums, e-books, podcasts, radio stations). An administrator besides sees the users, the books waiting for a release,
+the open pairing codes, the import state, the library folders with the free space of their disks, and a button to the administration.
+
 Members, children and guests get no admin pages, but **every user has a profile page** (`/profile`, decided 2026-10-27): a picture and the PIN. Signing in is open to every user with a PIN; an administrator lands in the administration, everybody else on their profile. The session cookie is valid for `/`, so the profile and the pictures work outside `/admin`.
 
 ## Rules for every page
