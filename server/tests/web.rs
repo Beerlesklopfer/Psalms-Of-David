@@ -175,7 +175,7 @@ async fn the_sign_in_page_follows_the_language_and_has_no_navigation() {
 async fn a_right_pin_opens_a_session_with_a_careful_cookie() {
     let a = app().await;
     let r = login(&a, &format!("name=Boss&pin={PIN}&remember=1")).await;
-    assert_eq!((r.status, r.header("location")), (StatusCode::SEE_OTHER, Some("/admin/")));
+    assert_eq!((r.status, r.header("location")), (StatusCode::SEE_OTHER, Some("/")), "a sign-in leads to the start page");
     let cookie = r.header("set-cookie").unwrap();
     for part in ["david_session=", "HttpOnly", "SameSite=Strict", "Path=/;", "Max-Age="] {
         assert!(cookie.contains(part), "{part} missing in {cookie}");
@@ -231,9 +231,9 @@ async fn only_administrators_may_use_the_administration() {
     let anna = a.store.create_profile("Anna", false).await.unwrap();
     a.store.set_pin(anna, "112233").await.unwrap();
 
-    // A member may sign in, and lands on their own page, not in the administration.
+    // A member may sign in, and lands on the start page, not in the administration.
     let r = login(&a, "name=Anna&pin=112233").await;
-    assert_eq!((r.status, r.header("location")), (StatusCode::SEE_OTHER, Some("/profile")));
+    assert_eq!((r.status, r.header("location")), (StatusCode::SEE_OTHER, Some("/")));
     assert!(r.header("set-cookie").is_some());
 
     // A session of a member, made by other means, is refused everywhere.
@@ -409,7 +409,7 @@ async fn a_procedure_answers_htmx_with_a_fragment_and_a_plain_form_with_a_redire
 
     // The PIN given at creation works.
     let r = login(&a, "name=Anna&pin=112233").await;
-    assert_eq!((r.status, r.header("location")), (StatusCode::SEE_OTHER, Some("/profile")), "a member signs in and lands on their own page");
+    assert_eq!((r.status, r.header("location")), (StatusCode::SEE_OTHER, Some("/")), "a member signs in and lands on the start page");
 }
 
 #[tokio::test]
@@ -1126,10 +1126,11 @@ async fn every_user_has_a_profile_page_and_the_menu_shows_only_what_they_may_use
 
     let boss = login(&a, &format!("name=Boss&pin={PIN}")).await;
     let boss_cookie = boss.header("set-cookie").unwrap().split(';').next().unwrap().to_owned();
-    let page = send(&a, get("/admin/", &Opts { cookie: Some(&boss_cookie), ..Default::default() })).await;
+    let page = send(&a, get("/", &Opts { cookie: Some(&boss_cookie), ..Default::default() })).await;
     assert!(page.body.contains("/admin/users") && page.body.contains("aria-current=\"page\""), "an administrator's menu marks the page");
-    assert_eq!(page.body.matches("href=\"/admin/\"").count(), 1, "the logo is the only link to the dashboard");
-    assert!(page.body.contains("class=\"brand\" href=\"/admin/\" title=\"Dashboard\" aria-current=\"page\""), "and it is marked on the dashboard");
+    assert!(page.body.contains("class=\"brand\" href=\"/\" title=\"David\" aria-current=\"page\""), "the logo leads to the start page and is marked there");
+    // The member's menu has the logo too, to the same start page.
+    assert!(send(&a, get("/profile", &o)).await.body.contains("class=\"brand\" href=\"/\""));
 
     assert_eq!(send(&a, get("/profile", &Opts::default())).await.status, StatusCode::SEE_OTHER, "nobody anonymous");
 }
@@ -1946,12 +1947,12 @@ async fn the_profile_page_works_for_a_browser_that_only_has_the_cookie_of_an_old
     assert!(cookies.iter().any(|c| c.starts_with(&format!("{cookie};")) && c.contains("Path=/") && !c.contains("Path=/admin")), "{cookies:?}");
     assert!(cookies.iter().any(|c| c.starts_with("david_session=;") && c.contains("Path=/admin") && c.contains("Max-Age=0")), "{cookies:?}");
 
-    // Without a way back, a signed-in administrator goes to the dashboard as before.
-    assert_eq!(send(&a, get("/admin/login", &o)).await.header("location"), Some("/admin/"));
+    // Without a way back, a signed-in administrator goes to the start page.
+    assert_eq!(send(&a, get("/admin/login", &o)).await.header("location"), Some("/"));
     // Only our own pages are accepted as the way back: no open redirect.
     for bad in ["//evil.example", "https%3A%2F%2Fevil.example", "%2Fadmin%2Fusers", "javascript%3Aalert(1)"] {
         let r = send(&a, get(&format!("/admin/login?next={bad}"), &o)).await;
-        assert_eq!(r.header("location"), Some("/admin/"), "{bad}");
+        assert_eq!(r.header("location"), Some("/"), "{bad}");
     }
 }
 

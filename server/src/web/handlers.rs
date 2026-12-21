@@ -314,8 +314,9 @@ const FORGET_AFTER_MS: i64 = 12 * 60 * 60 * 1000;
 
 /// Where a user lands after signing in: administrators in the administration,
 /// everybody else on their own page.
-fn home_of(role: Role) -> &'static str {
-    if role == Role::Admin { "/admin/" } else { "/profile" }
+/// Where a sign-in leads when no way back was asked for: the start page, with the menu (owner, 2026-12-21), for every role.
+fn home_of(_role: Role) -> &'static str {
+    "/"
 }
 
 /// The sign-in page again, with a message. It carries a token for the next try:

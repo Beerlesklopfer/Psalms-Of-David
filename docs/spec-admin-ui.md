@@ -34,7 +34,7 @@ Also for an administrator only, what David costs the machine: the process (memor
 load now, since the previous look, and on average since the start; processor time; threads and open files; from `/proc/self`, Linux only) and
 David's own disk (the database, the data folder by folder, the free space on its disk; measured at most every ten minutes, `resources.rs`).
 
-Members, children and guests get no admin pages, but **every user has a profile page** (`/profile`, decided 2026-10-27): a picture and the PIN. Signing in is open to every user with a PIN; an administrator lands in the administration, everybody else on their profile. The session cookie is valid for `/`, so the profile and the pictures work outside `/admin`.
+Members, children and guests get no admin pages, but **every user has a profile page** (`/profile`, decided 2026-10-27): a picture and the PIN. Signing in is open to every user with a PIN; everybody lands on the start page `/`, which then has the menu (decided 2026-12-21; before, an administrator landed in the administration and everybody else on their profile). The logo in the menu leads there too. The session cookie is valid for `/`, so the profile and the pictures work outside `/admin`.
 
 ## Rules for every page
 

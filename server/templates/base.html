@@ -18,7 +18,7 @@
 <body{% if csrf %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'{% endif %}>
   <div class="frame">
     <header class="top">
-      <a class="brand" href="{% if me and me.role == "admin" %}/admin/{% elif me %}/profile{% else %}/admin/login{% endif %}"{% if me and me.role == "admin" %} title="{{ t("nav.overview") }}"{% endif %}{% if page == "overview" %} aria-current="page"{% endif %}><img class="logo" src="/admin/static/logo.svg" alt="{{ t("app.name") }}"></a>
+      <a class="brand" href="/" title="{{ t("start.title") }}"{% if page == "start" %} aria-current="page"{% endif %}><img class="logo" src="/admin/static/logo.svg" alt="{{ t("app.name") }}"></a>
       {% if me %}
       {% if me.role == "admin" %}
       <nav class="menu" aria-label="Menu">
