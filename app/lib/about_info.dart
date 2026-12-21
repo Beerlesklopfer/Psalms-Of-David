@@ -4,8 +4,9 @@
 // as the EU Cyber Resilience Act (CRA) asks of a product with digital elements. One place, so
 // that the facts are changed here and nowhere else.
 
-/// The version of the app; keep in step with `version:` in pubspec.yaml.
-const appVersion = '1.0.0';
+/// The version of the app. The Flutter tool passes the build name (`--build-name`, else `version:`
+/// in pubspec.yaml) to every build as the define FLUTTER_BUILD_NAME, so it is never typed here.
+const appVersion = String.fromEnvironment('FLUTTER_BUILD_NAME', defaultValue: 'dev');
 
 /// Who makes the app.
 const manufacturerName = 'Jörg Bernau';
