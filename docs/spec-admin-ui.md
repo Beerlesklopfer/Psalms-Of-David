@@ -33,6 +33,9 @@ the open pairing codes, the import state, the library folders with the free spac
 Also for an administrator only, what David costs the machine: the process (memory now, of the machine's memory and the most so far; processor
 load now, since the previous look, and on average since the start; processor time; threads and open files; from `/proc/self`, Linux only) and
 David's own disk (the database, the data folder by folder, the free space on its disk; measured at most every ten minutes, `resources.rs`).
+The library folders show what each takes and the total, and "David in all" adds the data folder. They are walked in the background at most every
+half hour (the page never waits; until the first walk is done it says "being measured"); a library folder inside another one (`/srv/Musik/Audiobooks`
+in `/srv/Musik`) is counted only for itself, so the sizes add up.
 
 Members, children and guests get no admin pages, but **every user has a profile page** (`/profile`, decided 2026-10-27): a picture and the PIN. Signing in is open to every user with a PIN; everybody lands on the start page `/`, which then has the menu (decided 2026-12-21; before, an administrator landed in the administration and everybody else on their profile). The logo in the menu leads there too. The session cookie is valid for `/`, so the profile and the pictures work outside `/admin`.
 

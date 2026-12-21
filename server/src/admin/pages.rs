@@ -723,16 +723,19 @@ impl From<crate::resources::Process> for ProcessView {
 struct DiskView {
     database: String,
     data: String,
+    /// The data folder and the library folders together; `None` while the library is measured.
+    all: Option<String>,
     free: Option<String>,
     parts: Vec<(String, String)>,
     measured: String,
 }
 
 impl DiskView {
-    fn from(d: crate::resources::Disk, zone: Option<&str>) -> Self {
+    fn from(d: crate::resources::Disk, zone: Option<&str>, all: Option<String>) -> Self {
         DiskView {
             database: crate::resources::human(d.database_bytes),
             data: crate::resources::human(d.data_bytes),
+            all,
             free: d.free_bytes.map(crate::resources::human),
             parts: d.parts.into_iter().map(|(name, size)| (name, crate::resources::human(size))).collect(),
             measured: stamp(d.measured_ms, zone),
@@ -740,30 +743,44 @@ impl DiskView {
     }
 }
 
-/// One library folder on the start page: where it is and how much room is left on its disk.
+/// One library folder on the start page: where it is, what it takes and how much room is left on its disk.
 #[derive(Serialize)]
 struct LibraryDisk {
     kind: &'static str,
     folder: String,
+    /// `None` while the first measurement runs (in the background, see `resources::library_sizes`).
+    used: Option<String>,
     free: Option<String>,
 }
 
-/// The configured library folders (audiobooks, music, photos, e-books) with the free space of each.
-async fn library_disks(store: &Store) -> Result<Vec<LibraryDisk>> {
-    let mut out = Vec::new();
-    for (kind, key) in [("audiobooks", "import_roots"), ("music", "music_roots"), ("photos", "photo_roots"), ("ebooks", "ebook_roots")] {
-        let folders: Vec<String> = store.setting(key).await?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
-        for folder in folders {
-            let free = crate::diskspace::free_bytes(Path::new(&folder)).map(gib);
-            out.push(LibraryDisk { kind, folder, free });
-        }
-    }
-    Ok(out)
+/// The library folders with what they take, the sum of them, and when they were measured.
+#[derive(Serialize, Default)]
+struct LibraryDisks {
+    folders: Vec<LibraryDisk>,
+    total: Option<String>,
+    total_bytes: Option<u64>,
+    measured: Option<String>,
 }
 
-/// Bytes as gigabytes with one decimal: `12.3 GB`.
-fn gib(bytes: u64) -> String {
-    format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+/// The configured library folders (audiobooks, music, photos, e-books) with what each takes and the free space of its disk.
+async fn library_disks(store: &Store, zone: Option<&str>) -> Result<LibraryDisks> {
+    let mut found = Vec::new();
+    for (kind, key) in [("audiobooks", "import_roots"), ("music", "music_roots"), ("photos", "photo_roots"), ("ebooks", "ebook_roots")] {
+        let folders: Vec<String> = store.setting(key).await?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        found.extend(folders.into_iter().map(|f| (kind, f)));
+    }
+    // The same folder named twice is measured once.
+    let mut roots: Vec<PathBuf> = found.iter().map(|(_, f)| PathBuf::from(f)).collect();
+    roots.sort();
+    roots.dedup();
+    let sizes = crate::resources::library_sizes(&roots);
+    let size_of = |f: &str| sizes.as_ref().and_then(|l| l.roots.iter().position(|r| r == Path::new(f)).map(|i| l.sizes[i]));
+    let folders = found
+        .iter()
+        .map(|(kind, folder)| LibraryDisk { kind, folder: folder.clone(), used: size_of(folder).map(crate::resources::human), free: crate::diskspace::free_bytes(Path::new(folder)).map(crate::resources::human) })
+        .collect();
+    let total_bytes = sizes.as_ref().map(|l| l.sizes.iter().sum::<u64>());
+    Ok(LibraryDisks { folders, total: total_bytes.map(crate::resources::human), total_bytes, measured: sizes.map(|l| stamp(l.measured_ms, zone)) })
 }
 
 fn stamp(ms: i64, zone: Option<&str>) -> String {
@@ -1121,14 +1138,17 @@ impl AdminUi {
         let library = if signed_in { Some(store.library_counts().await?) } else { None };
         let (overview, open_codes, disks) = if admin {
             let (open_codes, _) = store.open_enrollments().await?;
-            (Some(store.overview().await?), open_codes, library_disks(store).await?)
+            (Some(store.overview().await?), open_codes, library_disks(store, zone.as_deref()).await?)
         } else {
-            (None, 0, Vec::new())
+            (None, 0, LibraryDisks::default())
         };
         // What David costs the machine: only for an administrator, like the folders.
         let (process, disk) = if admin {
             let up = started_ms.map(|ms| (crate::store::now_ms() - ms).max(0) as f64 / 1000.0);
-            (Some(ProcessView::from(crate::resources::process(up))), Some(DiskView::from(crate::resources::disk(&store.data_dir).await, zone.as_deref())))
+            let data = crate::resources::disk(&store.data_dir).await;
+            // What David takes in all: its data folder and the library folders, once they are measured.
+            let all = disks.total_bytes.map(|lib| crate::resources::human(lib + data.data_bytes));
+            (Some(ProcessView::from(crate::resources::process(up))), Some(DiskView::from(data, zone.as_deref(), all)))
         } else {
             (None, None)
         };

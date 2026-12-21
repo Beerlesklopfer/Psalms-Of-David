@@ -150,6 +150,57 @@ pub async fn disk(data_dir: &Path) -> Disk {
     measured
 }
 
+/// The bytes the library folders take, measured in the background. `sizes[i]` belongs to `roots[i]`; a folder that
+/// lies inside another library folder is counted only for itself, so that the sizes add up without counting twice.
+#[derive(Debug, Clone)]
+pub struct LibrarySizes {
+    pub roots: Vec<PathBuf>,
+    pub sizes: Vec<u64>,
+    pub measured_ms: i64,
+}
+
+/// How long a measurement of the library folders is kept before a new one is started (it walks the whole library).
+const LIBRARY_TTL: Duration = Duration::from_secs(1800);
+
+struct LibraryState {
+    last: Option<(Instant, LibrarySizes)>,
+    running: bool,
+}
+
+static LIBRARY: Mutex<LibraryState> = Mutex::new(LibraryState { last: None, running: false });
+
+/// The last measurement of these folders, if there is one. Starts a new one in the background when there is none for
+/// them or it is older than half an hour, so the page never waits for the walk; `None` until the first one is done.
+pub fn library_sizes(roots: &[PathBuf]) -> Option<LibrarySizes> {
+    let mut state = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
+    let current = state.last.as_ref().filter(|(_, l)| l.roots == roots);
+    let fresh = current.is_some_and(|(at, _)| at.elapsed() < LIBRARY_TTL);
+    let result = current.map(|(_, l)| l.clone());
+    if !fresh && !state.running && tokio::runtime::Handle::try_current().is_ok() {
+        state.running = true;
+        let roots = roots.to_vec();
+        tokio::task::spawn_blocking(move || {
+            let measured = measure_library(&roots);
+            let mut state = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
+            state.last = Some((Instant::now(), measured));
+            state.running = false;
+        });
+    }
+    result
+}
+
+/// Measures every library folder, leaving out the folders below it that are library folders themselves.
+pub fn measure_library(roots: &[PathBuf]) -> LibrarySizes {
+    let sizes = roots
+        .iter()
+        .map(|root| {
+            let inner: Vec<&PathBuf> = roots.iter().filter(|other| *other != root && other.starts_with(root)).collect();
+            tree_size_without(root, &inner)
+        })
+        .collect();
+    LibrarySizes { roots: roots.to_vec(), sizes, measured_ms: crate::store::now_ms() }
+}
+
 /// Walks the data folder: the database files, and the size of every folder directly inside it.
 pub fn measure(data_dir: &Path) -> Disk {
     let mut d = Disk { measured_ms: crate::store::now_ms(), free_bytes: crate::diskspace::free_bytes(data_dir), ..Default::default() };
@@ -175,6 +226,11 @@ pub fn measure(data_dir: &Path) -> Disk {
 
 /// The bytes of every file below `dir`. Links are not followed (a link to the library must not count it).
 fn tree_size(dir: &Path) -> u64 {
+    tree_size_without(dir, &[])
+}
+
+/// Like `tree_size`, but the folders in `skip` (and what is below them) are not counted.
+fn tree_size_without(dir: &Path, skip: &[&PathBuf]) -> u64 {
     let mut total = 0;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -182,6 +238,9 @@ fn tree_size(dir: &Path) -> u64 {
         for entry in entries.flatten() {
             let Ok(meta) = entry.path().symlink_metadata() else { continue };
             if meta.is_dir() {
+                if skip.iter().any(|s| entry.path() == **s) {
+                    continue;
+                }
                 stack.push(entry.path());
             } else if meta.is_file() {
                 total += meta.len();
@@ -243,6 +302,22 @@ mod tests {
         let d = measure(dir.path());
         assert_eq!((d.database_bytes, d.data_bytes), (1200, 4210));
         assert_eq!(d.parts, vec![("picture-cache".to_owned(), 3000), ("tls".to_owned(), 10)], "empty folders are left out, the biggest first");
+    }
+
+    #[test]
+    fn a_library_folder_inside_another_is_counted_only_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let music = dir.path().join("Musik");
+        let books = music.join("Audiobooks");
+        std::fs::create_dir_all(books.join("Ken Follett")).unwrap();
+        std::fs::write(music.join("a.mp3"), vec![0u8; 500]).unwrap();
+        std::fs::write(books.join("Ken Follett/1.mp3"), vec![0u8; 2000]).unwrap();
+        let photos = dir.path().join("Bilder");
+        std::fs::create_dir(&photos).unwrap();
+        std::fs::write(photos.join("p.jpg"), vec![0u8; 70]).unwrap();
+        let l = measure_library(&[books.clone(), music.clone(), photos.clone()]);
+        assert_eq!(l.sizes, vec![2000, 500, 70], "the music folder without the audiobooks inside it");
+        assert_eq!(l.sizes.iter().sum::<u64>(), 2570);
     }
 
     #[cfg(target_os = "linux")]

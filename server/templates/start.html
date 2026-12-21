@@ -46,14 +46,16 @@
 <dl class="stats">
   <div class="stat"><dt>{{ t("start.database") }}</dt><dd>{{ disk.database }}</dd></div>
   <div class="stat"><dt>{{ t("start.data") }}</dt><dd>{{ disk.data }}</dd>{% if disk.parts %}<p class="unit">{% for p in disk.parts %}{{ p[0] }} {{ p[1] }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}</div>
+  <div class="stat"><dt>{{ t("start.all") }}</dt><dd>{{ disk.all or t("start.measuring") }}</dd><p class="unit">{{ t("start.all_hint") }}</p></div>
   <div class="stat"><dt>{{ t("start.data_free") }}</dt><dd>{{ disk.free or "–" }}</dd><p class="unit">{{ t("start.measured") }} {{ disk.measured }}</p></div>
 </dl>
 {% endif %}
-{% if disks %}
+{% if disks.folders %}
 <h2>{{ t("start.folders") }}</h2>
 <table class="stack">
-  <thead><tr><th>{{ t("start.folder.kind") }}</th><th>{{ t("start.folder.path") }}</th><th>{{ t("start.folder.free") }}</th></tr></thead>
-  <tbody>{% for d in disks %}<tr><td>{{ t("start." ~ d.kind) }}</td><td><code>{{ d.folder }}</code></td><td>{% if d.free %}{{ d.free }}{% else %}{{ t("start.folder.missing") }}{% endif %}</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>{{ t("start.folder.kind") }}</th><th>{{ t("start.folder.path") }}</th><th>{{ t("start.folder.used") }}</th><th>{{ t("start.folder.free") }}</th></tr></thead>
+  <tbody>{% for d in disks.folders %}<tr><td>{{ t("start." ~ d.kind) }}</td><td><code>{{ d.folder }}</code></td><td>{{ d.used or t("start.measuring") }}</td><td>{% if d.free %}{{ d.free }}{% else %}{{ t("start.folder.missing") }}{% endif %}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><th>{{ t("start.total") }}</th><td>{% if disks.measured %}<small>{{ t("start.measured") }} {{ disks.measured }}</small>{% endif %}</td><th>{{ disks.total or t("start.measuring") }}</th><td></td></tr></tfoot>
 </table>
 {% endif %}
 <p><a class="btn" href="/admin/">{{ t("start.admin") }}</a></p>
