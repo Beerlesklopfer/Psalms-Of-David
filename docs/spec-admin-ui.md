@@ -30,6 +30,9 @@ The server has a **template engine for the administration interface**: the admin
 version with git revision, the build time and how long the server has been running, and a button to sign in. A signed-in user also sees how much the
 library holds (audiobooks, music albums, e-books, podcasts, radio stations). An administrator besides sees the users, the books waiting for a release,
 the open pairing codes, the import state, the library folders with the free space of their disks, and a button to the administration.
+Also for an administrator only, what David costs the machine: the process (memory now, of the machine's memory and the most so far; processor
+load now, since the previous look, and on average since the start; processor time; threads and open files; from `/proc/self`, Linux only) and
+David's own disk (the database, the data folder by folder, the free space on its disk; measured at most every ten minutes, `resources.rs`).
 
 Members, children and guests get no admin pages, but **every user has a profile page** (`/profile`, decided 2026-10-27): a picture and the PIN. Signing in is open to every user with a PIN; an administrator lands in the administration, everybody else on their profile. The session cookie is valid for `/`, so the profile and the pictures work outside `/admin`.
 

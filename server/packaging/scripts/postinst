@@ -36,6 +36,11 @@ if [ -d /run/systemd/system ]; then
         systemctl restart david || true
     fi
 fi
+# nginx in front of David: the site /etc/nginx/sites-available/david.conf from /etc/david.toml, linked only with
+# nginx = true there (off by default). Without nginx, or without tls_host and the certificate, nothing happens.
+if [ -d /etc/nginx ] && grep -q '^[[:space:]]*tls_host[[:space:]]*=' /etc/david.toml 2>/dev/null; then
+    /usr/bin/david nginx || true
+fi
 # The timer that reads the import folders again and takes the albums whose files are gone out of the library.
 if [ -d /run/systemd/system ]; then
     systemctl enable --now david-reindex.timer || true

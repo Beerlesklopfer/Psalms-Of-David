@@ -685,6 +685,61 @@ struct PersonalDashboard {
 }
 
 /// "2026-10-27 22:41" in the time zone of the server.
+/// The process on the start page, as text: `412.3 MB`, `5.1 %`. `None` where the system does not tell.
+#[derive(Serialize)]
+struct ProcessView {
+    memory: Option<String>,
+    memory_share: Option<String>,
+    machine_memory: Option<String>,
+    memory_peak: Option<String>,
+    cpu_now: Option<String>,
+    cpu_average: Option<String>,
+    cpu_time: Option<String>,
+    cores: Option<u64>,
+    threads: Option<u64>,
+    open_files: Option<u64>,
+}
+
+impl From<crate::resources::Process> for ProcessView {
+    fn from(p: crate::resources::Process) -> Self {
+        let percent = |v: f64| format!("{v:.1} %");
+        ProcessView {
+            memory: p.memory_bytes.map(crate::resources::human),
+            memory_share: p.memory_bytes.zip(p.machine_memory_bytes).filter(|(_, all)| *all > 0).map(|(m, all)| percent(m as f64 / all as f64 * 100.0)),
+            machine_memory: p.machine_memory_bytes.map(crate::resources::human),
+            memory_peak: p.memory_peak_bytes.map(crate::resources::human),
+            cpu_now: p.cpu_now_percent.map(percent),
+            cpu_average: p.cpu_average_percent.map(percent),
+            cpu_time: p.cpu_seconds.map(|s| countdown_text(s.round() as i64)),
+            cores: p.cores,
+            threads: p.threads,
+            open_files: p.open_files,
+        }
+    }
+}
+
+/// David's own disk use on the start page, as text.
+#[derive(Serialize)]
+struct DiskView {
+    database: String,
+    data: String,
+    free: Option<String>,
+    parts: Vec<(String, String)>,
+    measured: String,
+}
+
+impl DiskView {
+    fn from(d: crate::resources::Disk, zone: Option<&str>) -> Self {
+        DiskView {
+            database: crate::resources::human(d.database_bytes),
+            data: crate::resources::human(d.data_bytes),
+            free: d.free_bytes.map(crate::resources::human),
+            parts: d.parts.into_iter().map(|(name, size)| (name, crate::resources::human(size))).collect(),
+            measured: stamp(d.measured_ms, zone),
+        }
+    }
+}
+
 /// One library folder on the start page: where it is and how much room is left on its disk.
 #[derive(Serialize)]
 struct LibraryDisk {
@@ -1058,9 +1113,9 @@ impl AdminUi {
         let view = view.into();
         let healthy = store.healthy().await;
         let zone = if healthy { store.setting("time_zone").await.ok().flatten() } else { None };
-        let started = crate::buildinfo::started_at();
-        let uptime = started.map(|ms| countdown_text(((crate::store::now_ms() - ms) / 1000).max(0)));
-        let started = started.map(|ms| stamp(ms, zone.as_deref()));
+        let started_ms = crate::buildinfo::started_at();
+        let uptime = started_ms.map(|ms| countdown_text(((crate::store::now_ms() - ms) / 1000).max(0)));
+        let started = started_ms.map(|ms| stamp(ms, zone.as_deref()));
         let signed_in = view.me.is_some() && healthy;
         let admin = signed_in && view.me.is_some_and(|me| me.role == "admin");
         let library = if signed_in { Some(store.library_counts().await?) } else { None };
@@ -1069,6 +1124,13 @@ impl AdminUi {
             (Some(store.overview().await?), open_codes, library_disks(store).await?)
         } else {
             (None, 0, Vec::new())
+        };
+        // What David costs the machine: only for an administrator, like the folders.
+        let (process, disk) = if admin {
+            let up = started_ms.map(|ms| (crate::store::now_ms() - ms).max(0) as f64 / 1000.0);
+            (Some(ProcessView::from(crate::resources::process(up))), Some(DiskView::from(crate::resources::disk(&store.data_dir).await, zone.as_deref())))
+        } else {
+            (None, None)
         };
         self.render(
             "start.html",
@@ -1083,6 +1145,8 @@ impl AdminUi {
                 overview => overview.map(Serde),
                 open_codes => open_codes,
                 disks => Serde(disks),
+                process => process.map(Serde),
+                disk => disk.map(Serde),
                 ..view.context()
             },
         )

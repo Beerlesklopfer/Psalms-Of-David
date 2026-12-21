@@ -60,6 +60,7 @@ fn main() -> ExitCode {
         Command::Service(config) => platform::run_service(config),
         Command::Install(config) => platform::install(config),
         Command::Uninstall => platform::uninstall(),
+        Command::Nginx => david_server::nginx::run(&file),
         Command::ExportTemplates { to } => match david_server::admin::pages::export_templates(&to) {
             Ok(n) => {
                 println!("{n} files written to {}", to.display());

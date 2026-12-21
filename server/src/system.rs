@@ -42,13 +42,16 @@ pub struct FileConfig {
     /// Groups the service is a member of in addition to those of its account, for example the one
     /// that may read the certificates. Looked up by name when the service starts as root.
     pub groups: Vec<String>,
+    /// Put nginx in front of David (`david nginx`, see `nginx.rs`): link the site `/etc/nginx/sites-available/david.conf`,
+    /// which is written from tls_host, tls_cert, tls_key and listen, into `sites-enabled`. Off by default.
+    pub nginx: bool,
     /// Hidden features, off unless the table `[features]` switches them on (see `features.rs`).
     pub features: crate::features::Features,
 }
 
 impl Default for FileConfig {
     fn default() -> Self {
-        FileConfig { user: "david".into(), uid: None, gid: None, acl: true, data_dir: None, listen: None, mcp: None, log: None, tls_cert: None, tls_key: None, tls_host: None, tls_reload_s: None, groups: Vec::new(), features: Default::default() }
+        FileConfig { user: "david".into(), uid: None, gid: None, acl: true, data_dir: None, listen: None, mcp: None, log: None, tls_cert: None, tls_key: None, tls_host: None, tls_reload_s: None, groups: Vec::new(), nginx: false, features: Default::default() }
     }
 }
 
@@ -351,6 +354,7 @@ mod tests {
             ("tls_host", "tls_host = \"h\""),
             ("tls_reload_s", "tls_reload_s = 1"),
             ("groups", "groups = [\"cdrom\"]"),
+            ("nginx", "nginx = true"),
             ("download", "[features]\ndownload = true"),
         ];
         let page = include_str!("../packaging/man/david.toml.5");

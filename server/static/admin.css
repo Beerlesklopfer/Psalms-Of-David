@@ -190,6 +190,7 @@ details.popup.user ~ .theme-toggle { margin-left: .25rem; }
 .stat dd code { font-size: .85rem; font-family: ui-monospace, monospace; }
 .stat dd.state-ok { color: var(--ok); }
 .stat dd.state-bad { color: var(--err); }
+.stat p.unit { margin: .35rem 0 0; color: var(--muted); font-size: .85rem; }
 
 /* The lyre of a user without a picture */
 .avatar .lyre { width: 66%; height: 66%; fill: none; stroke: currentColor; stroke-width: 1.5;

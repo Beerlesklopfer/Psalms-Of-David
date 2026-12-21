@@ -32,6 +32,23 @@
   <div class="stat"><dt>{{ t("start.open_codes") }}</dt><dd><a href="/admin/pairing">{{ open_codes }}</a></dd></div>
   <div class="stat"><dt>{{ t("overview.import") }}</dt><dd>{% if overview.import_enabled %}{{ t("overview.import.unlocked") }}{% else %}{{ t("overview.import.locked") }}{% endif %}</dd></div>
 </dl>
+{% if process %}
+<h2>{{ t("start.process") }}</h2>
+<dl class="stats">
+  <div class="stat"><dt>{{ t("start.memory") }}</dt><dd>{{ process.memory or "–" }}</dd>{% if process.memory_share %}<p class="unit">{{ process.memory_share }} {{ t("start.of") }} {{ process.machine_memory }}</p>{% endif %}{% if process.memory_peak %}<p class="unit">{{ t("start.memory_peak") }} {{ process.memory_peak }}</p>{% endif %}</div>
+  <div class="stat"><dt>{{ t("start.cpu") }}</dt><dd>{{ process.cpu_now or process.cpu_average or "–" }}</dd>{% if process.cpu_average %}<p class="unit">{{ t("start.cpu_average") }} {{ process.cpu_average }}{% if process.cores %}, {{ process.cores }} {{ t("start.cores") }}{% endif %}</p>{% endif %}{% if not process.cpu_now and process.cpu_average %}<p class="unit">{{ t("start.cpu_next") }}</p>{% endif %}</div>
+  <div class="stat"><dt>{{ t("start.cpu_time") }}</dt><dd>{{ process.cpu_time or "–" }}</dd></div>
+  <div class="stat"><dt>{{ t("start.threads") }}</dt><dd>{{ process.threads or "–" }}</dd>{% if process.open_files %}<p class="unit">{{ process.open_files }} {{ t("start.open_files") }}</p>{% endif %}</div>
+</dl>
+{% endif %}
+{% if disk %}
+<h2>{{ t("start.disk") }}</h2>
+<dl class="stats">
+  <div class="stat"><dt>{{ t("start.database") }}</dt><dd>{{ disk.database }}</dd></div>
+  <div class="stat"><dt>{{ t("start.data") }}</dt><dd>{{ disk.data }}</dd>{% if disk.parts %}<p class="unit">{% for p in disk.parts %}{{ p[0] }} {{ p[1] }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}</div>
+  <div class="stat"><dt>{{ t("start.data_free") }}</dt><dd>{{ disk.free or "–" }}</dd><p class="unit">{{ t("start.measured") }} {{ disk.measured }}</p></div>
+</dl>
+{% endif %}
 {% if disks %}
 <h2>{{ t("start.folders") }}</h2>
 <table class="stack">

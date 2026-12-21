@@ -26,6 +26,11 @@ Commands:
   renew-cert  Make a new server certificate with the current addresses and host name of this
               machine (--data-dir, --listen). The old one is kept as cert.pem.old. Paired devices
               pin the certificate, so every device has to be paired again; stop the server first
+  nginx       Write the nginx site /etc/nginx/sites-available/david.conf from /etc/david.toml (tls_host,
+              tls_cert, tls_key, listen), so that https://<tls_host>/ reaches David without the port. With
+              nginx = true in the file it is also linked into sites-enabled and nginx is reloaded (after
+              `nginx -t`); with nginx = false a link of ours is taken away. Run by the package after every
+              install; needs root. Without nginx on the machine it does nothing
   run         Run in the foreground (Ctrl-C or SIGTERM stops it)
   service     Windows only: entry point used by the service manager
   install     Windows only: register the Windows service (needs an elevated prompt)
@@ -104,6 +109,8 @@ pub enum Command {
     Service(Config),
     Install(Config),
     Uninstall,
+    /// Write (and with `nginx = true` enable) the nginx site from `/etc/david.toml`.
+    Nginx,
     /// Print the version with the git revision and the build time.
     Version,
     /// Write the built-in templates to a folder.
@@ -228,6 +235,7 @@ where
         "service" => Ok(Command::Service(config()?)),
         "install" => Ok(Command::Install(config()?)),
         "uninstall" => Ok(Command::Uninstall),
+        "nginx" => Ok(Command::Nginx),
         "export-templates" => Ok(Command::ExportTemplates { to: to.clone().ok_or("--to is required for export-templates")? }),
         "version" | "--version" | "-V" => Ok(Command::Version),
         "help" | "-h" | "--help" => Ok(Command::Help),

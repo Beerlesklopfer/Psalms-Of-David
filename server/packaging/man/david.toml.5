@@ -98,6 +98,27 @@ to read the certificates, or
 .B cdrom
 to use the CD drive. The server sets no rights on files that are not its own.
 .TP
+.BR nginx " = " true | false
+Put nginx in front of David, so that
+.BI https:// tls_host /
+reaches it without the port. The package writes the site
+.B /etc/nginx/sites\-available/david.conf
+from
+.BR tls_host ,
+.BR tls_cert ,
+.B tls_key
+and
+.B listen
+at every install;
+.B true
+also links it into
+.B sites\-enabled
+and reloads nginx after
+.BR "nginx \-t" .
+Default false: the site is there, but not enabled. After a change run
+.B david nginx
+as root.
+.TP
 .B [features]
 Hidden features, off unless switched on here or by the environment. They are not settings of the pages
 and leave no trace in the interface while they are off.

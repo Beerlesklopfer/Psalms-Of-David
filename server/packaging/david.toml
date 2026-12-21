@@ -40,6 +40,12 @@ acl = true
 # tls_host = "david.example.org"
 # tls_reload_s = 300
 
+# nginx in front of David, so that https://<tls_host>/ reaches it without the port (decided 2026-12-21). The package
+# writes the site /etc/nginx/sites-available/david.conf from tls_host, tls_cert, tls_key and listen above at every
+# install; switched on, it is also linked into sites-enabled and nginx is reloaded (after nginx -t). After a change run
+# david nginx (as root). Off by default: the site is there, but not enabled. The apps keep using the port of David.
+# nginx = true
+
 # Groups the service is a member of in addition to those of its account. A group may read the certificates
 # (see FAQ.md) or use the CD drive (FAQ.md, "audio CDs in the drive of the server"): the administrator adds the
 # user to the group (usermod -aG), the server sets no rights on files that are not its own.

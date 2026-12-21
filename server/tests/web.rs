@@ -2728,7 +2728,7 @@ async fn the_start_page_shows_state_and_version_to_everybody_and_more_to_who_is_
     let r = send(&a, get("/", &Opts { cookie: Some(&cookie), ..Default::default() })).await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.body.contains("Audiobooks") && r.body.contains("Radio stations"), "{}", r.body);
-    for secret in ["Open pairing codes", "Library folders", "href=\"/admin/\""] {
+    for secret in ["Open pairing codes", "Library folders", "href=\"/admin/\"", "Data folder", "Processor time"] {
         assert!(!r.body.contains(secret), "{secret} for a member: {}", r.body);
     }
 
@@ -2737,6 +2737,13 @@ async fn the_start_page_shows_state_and_version_to_everybody_and_more_to_who_is_
     let r = send(&a, get("/", &Opts { cookie: Some(&cookie), ..Default::default() })).await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.body.contains("Audiobooks") && r.body.contains("Open pairing codes") && r.body.contains("href=\"/admin/\""), "{}", r.body);
+    // And what David costs: the process and its own disk.
+    assert!(r.body.contains("Processor time") && r.body.contains("Data folder") && r.body.contains("Database"), "{}", r.body);
+    #[cfg(target_os = "linux")]
+    assert!(r.body.contains(" MB</dd>"), "the memory of the process: {}", r.body);
+    // Nothing of that without signing in.
+    let r = send(&a, get("/", &Opts::default())).await;
+    assert!(!r.body.contains("Processor time") && !r.body.contains("Data folder"), "{}", r.body);
 }
 
 #[tokio::test]

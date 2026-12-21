@@ -47,6 +47,22 @@ rules, the settings of the CD import, profiles and rights) lives in the database
 .B run
 Run the server in the foreground until Ctrl\-C or SIGTERM. This is what the service starts.
 .TP
+.B nginx
+Write the nginx site
+.B /etc/nginx/sites\-available/david.conf
+from
+.B /etc/david.toml
+(tls_host, tls_cert, tls_key, listen). With
+.B nginx = true
+there it is also linked into
+.B sites\-enabled
+and nginx is reloaded after
+.BR "nginx \-t" ;
+with
+.B nginx = false
+a link of ours is taken away. A file of the same name that David did not write is left alone. Run by the
+package after every install; needs root. Without nginx on the machine it does nothing.
+.TP
 .B init
 Create the first administrator before the first start. The PIN or password is asked twice on a
 terminal, or read as one line from standard input.
