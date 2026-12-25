@@ -395,10 +395,8 @@ impl Store {
         if input.at < 1 {
             return Err(AlarmError::Invalid("invalid_at"));
         }
-        if let Some(key) = &input.client_key {
-            if key.trim().is_empty() || key.chars().count() > 100 {
-                return Err(AlarmError::Invalid("invalid_client_key"));
-            }
+        if input.client_key.as_deref().is_some_and(|key| key.trim().is_empty() || key.chars().count() > 100) {
+            return Err(AlarmError::Invalid("invalid_client_key"));
         }
         let txn = self.db.writer.begin().await?;
         if let Some(key) = &input.client_key {
@@ -619,7 +617,7 @@ impl Store {
                     Some(l) if l.try_get_by_index::<String>(0)? == "snooze" => Some(l.try_get_by_index::<i64>(1)?),
                     _ => None,
                 };
-                if is_retry(p, snooze, snooze_s.saturating_mul(1000), &is_rule) {
+                if is_retry(p, snooze, snooze_s.saturating_mul(1000), is_rule) {
                     txn.execute_raw(sql(
                         "INSERT INTO alarm_event (alarm_id, device_id, kind, at) VALUES (?, ?, 'missed', ?)",
                         [alarm_id.into(), device.into(), now.into()],
