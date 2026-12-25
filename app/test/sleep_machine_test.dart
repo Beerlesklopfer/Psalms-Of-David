@@ -44,6 +44,23 @@ void main() {
       expect(second.effects.whereType<StartSleepPhase>(), isEmpty);
     });
 
+    test('the timer stops the playback of every kind: a radio station and a podcast too', () {
+      final radio = LibraryItemData(
+        id: 'r1',
+        title: 'Station',
+        kind: 'radio',
+        tracks: [TrackData(disc: 1, number: 1, title: 'Live', lengthMs: 60000, itemId: 'r1', url: 'https://radio.example/stream')],
+      );
+      final podcast = LibraryItemData(id: 'pod1', title: 'Show', kind: 'podcast', tracks: [_t(1, part: 31)]);
+      for (final item in [radio, podcast]) {
+        final started = transition(Playing(_c(item, loaded: '${item.id}:0')), const SleepTimerStart(_now, _dur));
+        expect(started.state.core.sleep.endsAtMs, _now + _dur, reason: item.kind);
+        final r = transition(started.state, Tick(_now + _dur, _obs(20000)));
+        expect(r.effects, contains(const PausePlayback()), reason: item.kind);
+        expect(r.state, isA<Paused>(), reason: item.kind);
+      }
+    });
+
     test('a timer without a book does nothing', () {
       final s = Idle(_c(null));
       final r = transition(s, const SleepTimerStart(_now, _dur));

@@ -41,6 +41,8 @@ Status: **Entwurf, nichts gebaut.** Entschieden im Gespräch mit dem Projektinha
 - **Wecker beendet einen laufenden Timer (Architekt):** Beim Klingeln bricht der Timer ab; die Phase bleibt offen und endet mit `alarm` beim Ausschalten. Aus stoppt die Wiedergabe immer.
 - **Halt (Architekt):** Halt beendet die Phase nicht. Offen bleibt die manuelle Pause und das Hören eines anderen Buchs: Beim nächsten App-Start oder bei einer Wiedergabe ohne Wecker schließt die App die Phase mit `exit` an der letzten Position.
 - **Fertiges Buch in der Phase (Architekt):** Der Server leitet daraus nicht "Buch fertig" ab und speichert das Flag nicht. Ein Buchende im Schlaf wird als `end_of_book` gemeldet; der Buchstatus bleibt; der Nutzer bestätigt morgens.
+- **Dauer frei wählbar (Projektinhaber, 2026-12-25):** Der Schlaf-Timer ist nicht auf 15, 30, 45 und 60 Minuten festgelegt. Diese Werte bleiben als Schnellwahl-Chips neben einem Feld für die eigene Dauer in Minuten. Erlaubt sind ganze Zahlen von 1 bis 720; andere Eingaben werden mit einem sichtbaren Hinweis abgewiesen. "Bis zum Ende des Titels oder Albums" ist nicht umgesetzt: Die Dauer ist eine feste Zeit ab Start, ein Titelende lässt sich mit dem bisherigen Timer nicht sauber abbilden.
+- **Global für alle Arten (Projektinhaber, 2026-12-25):** Der Schlaf-Timer gilt für jede Wiedergabe: Hörbuch, Musik-Album, Podcast und Radio. Er stoppt die Wiedergabe in allen vier Fällen. Offen ist nur, ob Radio und Podcast eine Schlaf-Phase im Log erzeugen (siehe "Offen").
 
 ## Datenmodell
 
@@ -148,3 +150,4 @@ Die Endpunkte folgen dem Muster von `docs/spec-playlists.md` (Profil-Bezug, 404 
 4. **Reihenfolge:** Geräte und Push am Server, dann Android mit lokaler Planung, dann iOS.
 5. **Reisen:** Mit der gemeldeten Zeitzone ist `time_of_day` Ortszeit am jeweiligen Ort. Wie lange nach einer Zeitzonen-Änderung neu berechnet wird, ist mit dem Auslösen-Verhalten zu prüfen.
 6. **Verpasste Wecker:** Ob der Server nach dem Verpassen noch einmal auslöst oder nur vermerkt.
+7. **Schlaf-Phase bei Radio und Podcast:** Nach dem Auftrag des Projektinhabers soll Radio keine Schlaf-Phase erzeugen (kein `end_reason`, kein Phasen-Log). Die Spec regelt Radio und Podcast bisher nicht. Der Timer stoppt die Wiedergabe jetzt bei allen Arten. Der Code öffnet aber weiterhin eine Phase, auch für Radio und Podcast; der Server kennt für `source_kind` nur `playlist`, `book` und `album`. Ob Radio und Podcast ins Log gehören, entscheidet der Projektinhaber.

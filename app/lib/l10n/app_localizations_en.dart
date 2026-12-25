@@ -3396,6 +3396,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sleepTimerHint => 'The playback stops after the chosen time.';
 
   @override
+  String get sleepTimerCustom => 'Own length in minutes';
+
+  @override
+  String get sleepTimerUnitMinutes => 'min';
+
+  @override
+  String get sleepTimerCustomStart => 'Start sleep timer';
+
+  @override
+  String sleepTimerInvalid(int max) {
+    return 'Please enter a whole number from 1 to $max.';
+  }
+
+  @override
   String get alarmsTitle => 'Alarms';
 
   @override

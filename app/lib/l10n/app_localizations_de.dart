@@ -3433,6 +3433,20 @@ class AppLocalizationsDe extends AppLocalizations {
   String get sleepTimerHint => 'Die Wiedergabe stoppt nach der gewählten Zeit.';
 
   @override
+  String get sleepTimerCustom => 'Eigene Dauer in Minuten';
+
+  @override
+  String get sleepTimerUnitMinutes => 'Min.';
+
+  @override
+  String get sleepTimerCustomStart => 'Schlaf-Timer starten';
+
+  @override
+  String sleepTimerInvalid(int max) {
+    return 'Bitte eine ganze Zahl von 1 bis $max eingeben.';
+  }
+
+  @override
   String get alarmsTitle => 'Wecker';
 
   @override

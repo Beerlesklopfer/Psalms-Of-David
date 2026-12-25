@@ -8,13 +8,24 @@ import '../format.dart';
 import '../l10n/app_localizations.dart';
 import '../player_controller.dart';
 
-/// The sleep timer of the player (`docs/spec-sleep-and-alarm.md`): a button that offers 15, 30, 45 and 60 minutes. While the timer runs
+/// The sleep timer of the player (`docs/spec-sleep-and-alarm.md`): a button that opens a sheet with the shortcuts 15, 30, 45 and 60 minutes and a field for any length from 1 to 720 minutes. While the timer runs
 /// it shows the time left and a Cancel button. The widget only shows and reports; the engine is reached through [onStart] and [onCancel].
 class SleepTimerControl extends StatefulWidget {
   const SleepTimerControl({super.key, required this.endsAt, required this.onStart, required this.onCancel});
 
-  /// The choices in minutes, as offered in the sheet.
+  /// The shortcuts in minutes, as offered as chips in the sheet.
   static const choices = [15, 30, 45, 60];
+
+  /// The longest timer the user can enter, in minutes.
+  static const maxMinutes = 720;
+
+  /// Reads a custom length: a whole number from 1 to [maxMinutes] (digits only, no sign, no decimals). Anything else is null.
+  static int? parseMinutes(String text) {
+    final t = text.trim();
+    if (!RegExp(r'^[0-9]+$').hasMatch(t)) return null;
+    final n = int.parse(t);
+    return n >= 1 && n <= maxMinutes ? n : null;
+  }
 
   /// When the timer stops the playback; null without a running timer.
   final DateTime? endsAt;
@@ -96,34 +107,100 @@ class _SleepTimerControlState extends State<SleepTimerControl> {
   }
 
   Future<void> _choose(BuildContext context) async {
-    final l = AppLocalizations.of(context);
     final minutes = await showModalBottomSheet<int>(
       context: context,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-              child: Text(l.sleepTimerButton, style: Theme.of(sheet).textTheme.titleMedium),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(l.sleepTimerHint, style: Theme.of(sheet).textTheme.bodySmall),
-            ),
-            for (final m in SleepTimerControl.choices)
-              ListTile(
-                key: ValueKey('sleep-timer-$m'),
-                leading: const Icon(Icons.bedtime_outlined),
-                title: Text(l.sleepTimerMinutes(m)),
-                onTap: () => Navigator.pop(sheet, m),
+      isScrollControlled: true,
+      builder: (sheet) => const _SleepSheet(),
+    );
+    if (minutes != null) widget.onStart(Duration(minutes: minutes));
+  }
+}
+
+/// The sheet of the sleep timer: shortcut chips and a field for a custom length. It pops the chosen minutes.
+class _SleepSheet extends StatefulWidget {
+  const _SleepSheet();
+
+  @override
+  State<_SleepSheet> createState() => _SleepSheetState();
+}
+
+class _SleepSheetState extends State<_SleepSheet> {
+  final _input = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _startCustom() {
+    final minutes = SleepTimerControl.parseMinutes(_input.text);
+    if (minutes == null) {
+      setState(() => _error = AppLocalizations.of(context).sleepTimerInvalid(SleepTimerControl.maxMinutes));
+      return;
+    }
+    Navigator.pop(context, minutes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(l.sleepTimerButton, style: text.titleMedium),
+              const SizedBox(height: 4),
+              Text(l.sleepTimerHint, style: text.bodySmall),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final m in SleepTimerControl.choices)
+                    ActionChip(
+                      key: ValueKey('sleep-timer-$m'),
+                      avatar: const Icon(Icons.bedtime_outlined, size: 18),
+                      label: Text(l.sleepTimerMinutes(m)),
+                      onPressed: () => Navigator.pop(context, m),
+                    ),
+                ],
               ),
-          ],
+              const SizedBox(height: 20),
+              TextField(
+                key: const ValueKey('sleep-timer-custom'),
+                controller: _input,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _startCustom(),
+                decoration: InputDecoration(
+                  labelText: l.sleepTimerCustom,
+                  suffixText: l.sleepTimerUnitMinutes,
+                  errorText: _error,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                key: const ValueKey('sleep-timer-custom-start'),
+                onPressed: _startCustom,
+                child: Text(l.sleepTimerCustomStart),
+              ),
+            ],
+          ),
         ),
       ),
     );
-    if (minutes != null) widget.onStart(Duration(minutes: minutes));
   }
 }
 

@@ -1554,6 +1554,17 @@
     }
   },
   "sleepTimerHint": "The playback stops after the chosen time.",
+  "sleepTimerCustom": "Own length in minutes",
+  "sleepTimerUnitMinutes": "min",
+  "sleepTimerCustomStart": "Start sleep timer",
+  "sleepTimerInvalid": "Please enter a whole number from 1 to {max}.",
+  "@sleepTimerInvalid": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
   "alarmsTitle": "Alarms",
   "alarmsSettingsHint": "Alarms with music or an audiobook",
   "alarmsEmpty": "No alarms yet.",

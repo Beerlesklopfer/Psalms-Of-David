@@ -230,6 +230,44 @@ void main() {
       expect(cancelled, isFalse);
     });
 
+    test('a custom length is a whole number from 1 to 720 minutes, anything else is refused', () {
+      expect(SleepTimerControl.parseMinutes('1'), 1);
+      expect(SleepTimerControl.parseMinutes(' 90 '), 90);
+      expect(SleepTimerControl.parseMinutes('720'), 720);
+      expect(SleepTimerControl.parseMinutes('0'), isNull);
+      expect(SleepTimerControl.parseMinutes('721'), isNull);
+      expect(SleepTimerControl.parseMinutes('-5'), isNull);
+      expect(SleepTimerControl.parseMinutes('+5'), isNull);
+      expect(SleepTimerControl.parseMinutes('2.5'), isNull);
+      expect(SleepTimerControl.parseMinutes('abc'), isNull);
+      expect(SleepTimerControl.parseMinutes(''), isNull);
+    });
+
+    testWidgets('a custom length starts the timer, an invalid one shows a message and starts nothing', (tester) async {
+      fixture();
+      Duration? started;
+      await pumpApp(
+        tester,
+        Scaffold(
+          body: SleepTimerControl(endsAt: null, onStart: (d) => started = d, onCancel: () {}),
+        ),
+      );
+      await settle(tester);
+
+      await tester.tap(find.byKey(const ValueKey('sleep-timer-open')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const ValueKey('sleep-timer-custom')), '721');
+      await tester.tap(find.byKey(const ValueKey('sleep-timer-custom-start')));
+      await settle(tester);
+      expect(started, isNull);
+      expect(find.textContaining('720'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const ValueKey('sleep-timer-custom')), '90');
+      await tester.tap(find.byKey(const ValueKey('sleep-timer-custom-start')));
+      await settle(tester);
+      expect(started, const Duration(minutes: 90));
+    });
+
     testWidgets('while running it shows the time left, and Cancel calls onCancel', (tester) async {
       fixture();
       var cancelled = false;

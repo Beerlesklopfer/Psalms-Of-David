@@ -26,7 +26,7 @@ data class AlarmSpec(
     val repeat: Boolean = false,
 )
 
-/// Plans the rings with AlarmManager.setAlarmClock (no exact-alarm permission needed). The list is kept in SharedPreferences,
+/// Plans the rings with AlarmManager.setAlarmClock. It needs USE_EXACT_ALARM in the manifest (without it Android throws a SecurityException). The list is kept in SharedPreferences,
 /// so that BootReceiver can plan it again after a restart. A copy of the list lives in the device-protected storage, so that
 /// LockedBootReceiver can plan the rings before the first unlock. Events (ring, snooze, off, missed) go to Dart when the app runs,
 /// otherwise they wait in SharedPreferences until Dart takes them (takeEvents).

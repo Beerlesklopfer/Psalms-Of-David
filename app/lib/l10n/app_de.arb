@@ -1171,6 +1171,17 @@
     }
   },
   "sleepTimerHint": "Die Wiedergabe stoppt nach der gewählten Zeit.",
+  "sleepTimerCustom": "Eigene Dauer in Minuten",
+  "sleepTimerUnitMinutes": "Min.",
+  "sleepTimerCustomStart": "Schlaf-Timer starten",
+  "sleepTimerInvalid": "Bitte eine ganze Zahl von 1 bis {max} eingeben.",
+  "@sleepTimerInvalid": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
   "alarmsTitle": "Wecker",
   "alarmsSettingsHint": "Wecker mit Musik oder Hörbuch",
   "alarmsEmpty": "Noch keine Wecker.",

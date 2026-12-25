@@ -5693,6 +5693,30 @@ abstract class AppLocalizations {
   /// **'The playback stops after the chosen time.'**
   String get sleepTimerHint;
 
+  /// No description provided for @sleepTimerCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Own length in minutes'**
+  String get sleepTimerCustom;
+
+  /// No description provided for @sleepTimerUnitMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'min'**
+  String get sleepTimerUnitMinutes;
+
+  /// No description provided for @sleepTimerCustomStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start sleep timer'**
+  String get sleepTimerCustomStart;
+
+  /// No description provided for @sleepTimerInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a whole number from 1 to {max}.'**
+  String sleepTimerInvalid(int max);
+
   /// No description provided for @alarmsTitle.
   ///
   /// In en, this message translates to:
