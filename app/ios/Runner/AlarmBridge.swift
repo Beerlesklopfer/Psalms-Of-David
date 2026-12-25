@@ -373,7 +373,7 @@ enum AlarmKitStore {
 
   /// Cancels all alarms of the app and empties the plan. Events stay.
   static func cancelAll() {
-    for alarm in AlarmManager.shared.alarms {
+    for alarm in (try? AlarmManager.shared.alarms) ?? [] {
       _ = try? AlarmManager.shared.cancel(id: alarm.id)
     }
     save([PsalmPlannedRing](), planKey)
@@ -383,7 +383,7 @@ enum AlarmKitStore {
   /// No event is sent for it (Android's stopRing sends none either).
   static func stopRing() {
     let now = nowMs()
-    for alarm in AlarmManager.shared.alarms where alarm.state == .alerting {
+    for alarm in (try? AlarmManager.shared.alarms) ?? [] where alarm.state == .alerting {
       guard let info = decode(alarm.id) else { continue }
       _ = try? AlarmManager.shared.stop(id: alarm.id)
       cancel(alarmId: info.alarmId, kind: repeatKind)
