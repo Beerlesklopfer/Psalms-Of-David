@@ -120,5 +120,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Wecker für Musik zum Aufwachen</string>
 </dict>
 </plist>

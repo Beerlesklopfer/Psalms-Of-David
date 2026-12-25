@@ -9,6 +9,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 
+import 'alarm/alarm_api.dart';
+import 'alarm/alarms_controller.dart';
+import 'alarm/alarm_channel.dart';
+import 'alarm/alarm_store.dart';
+import 'alarm/alarm_sync.dart';
+import 'alarm/sleep_sync.dart';
 import 'audio/open_backend.dart';
 import 'audio/mpris.dart';
 import 'audio/playback_settings.dart';
@@ -124,11 +130,38 @@ class PsalmApp extends StatefulWidget {
 enum _Phase { starting, connect, ready }
 
 class _PsalmAppState extends State<PsalmApp> with WidgetsBindingObserver {
+  // Alarms and sleep phases (`docs/spec-sleep-and-alarm.md`): the list of the server, the events and the phases that wait for it.
+  // Nothing is sent before a sign-in (see `_watchLibrary`); on platforms without the native alarm the native calls do nothing.
+  late final AlarmSync _alarm = AlarmSync(
+    store: AlarmStore(File('${AppPaths.base.path}/alarms.json')),
+    eventFile: File('${AppPaths.base.path}/alarm_events.json'),
+    schedule: Platform.isAndroid ? AlarmChannel.scheduleAll : (_) async {},
+    takeEvents: Platform.isAndroid ? AlarmChannel.takeEvents : () async => const <Map<String, Object?>>[],
+    deviceId: _thisDeviceId,
+    report: debugPrint,
+  );
+  // The alarm list of the settings page: the saved copy of the sync, changed through the server (not in the demo).
+  late final AlarmsController _alarmList = AlarmsController(_alarm);
+  late final SleepSync _sleep = SleepSync(
+    file: File('${AppPaths.base.path}/sleep_queue.json'),
+    deviceId: _thisDeviceId,
+    report: debugPrint,
+  );
+  int? _deviceNumber;
+
+  /// The id of this device on the server, looked up once per sign-in.
+  Future<int?> _thisDeviceId() async {
+    final api = _api;
+    if (api == null) return null;
+    return _deviceNumber ??= await thisDeviceId(api);
+  }
+
   late final PlayerController _player = PlayerController(
     _demoLibrary(),
     backend: widget.demo ? null : openAudioBackend(),
     lastStore: widget.demo ? null : LastPlayedStore.standard(),
     playbackStore: widget.demo ? null : PlaybackSettingsStore.standard(),
+    onSleepPhase: widget.demo ? null : (fx) => _sleep.handle(fx),
   );
   // The playlists of the profile, with the copy on this device (not in the demo).
   late final HidingController _hiding = HidingController(
@@ -171,6 +204,7 @@ class _PsalmAppState extends State<PsalmApp> with WidgetsBindingObserver {
     // A Siri media intent that reaches the running app (iOS): the native side says so, the command is taken at once.
     if (!widget.demo) _voice.listen(() => unawaited(_runVoice(retry: true)));
     if (!widget.demo) loadThemeMode();
+    if (!widget.demo) AlarmChannel.onEvent = (e) => unawaited(_alarm.recordEvent(e));
     themeModeNotifier.addListener(_themeChanged);
     _player.onPlaylistPosition = _playlists.remember;
     PsalmAudioHandler.instance?.attach(_player);
@@ -276,6 +310,13 @@ class _PsalmAppState extends State<PsalmApp> with WidgetsBindingObserver {
     return true;
   }
 
+  /// Alarms and sleep phases with the server: at the start and at every resume. Without a server it does nothing.
+  Future<void> _syncAlarms() async {
+    if (widget.demo) return;
+    await _alarm.syncAll();
+    await _sleep.drain();
+  }
+
   /// When the app leaves the screen or is closed, where the listening is gets written down first.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -285,6 +326,7 @@ class _PsalmAppState extends State<PsalmApp> with WidgetsBindingObserver {
       // Back in the foreground: what the other devices did meanwhile.
       // The voice command waits for the sync, so "continue" starts from the newest listening of the account.
       unawaited(_checkLibrary().then((_) => _runVoice(retry: true)));
+      unawaited(_syncAlarms());
     }
   }
 
@@ -440,6 +482,10 @@ class _PsalmAppState extends State<PsalmApp> with WidgetsBindingObserver {
   /// again by itself. The check is one small request; the reload happens only on a change.
   void _watchLibrary(ApiClient api) {
     _api = api;
+    _alarm.api = AlarmApi(api);
+    _sleep.api = ServerSleepPhaseApi(api);
+    _deviceNumber = null;
+    unawaited(_syncAlarms());
     _libraryTimer?.cancel();
     _playlists.api = ServerPlaylistApi(api);
     unawaited(_playlists.load());
@@ -524,6 +570,9 @@ class _PsalmAppState extends State<PsalmApp> with WidgetsBindingObserver {
     _labels.api = null;
     unawaited(_profile.forget());
     _api = null;
+    _alarm.api = null;
+    _sleep.api = null;
+    _deviceNumber = null;
     if (_player.playing) _player.toggle();
     _credentials.clear();
     // What waits and the cached library belong to this pairing, not to the next one.
@@ -618,6 +667,7 @@ class _PsalmAppState extends State<PsalmApp> with WidgetsBindingObserver {
                 api: widget.demo ? null : _api,
                 offline: _offline,
                 onSync: widget.demo ? null : _retryOnline,
+                alarms: widget.demo ? null : _alarmList,
               ),
             },
           ),
@@ -634,7 +684,10 @@ class _PsalmAppState extends State<PsalmApp> with WidgetsBindingObserver {
 /// Frame with navigation: at the bottom on phones, on the left on the desktop.
 /// The mini player always sits above or below it.
 class Shell extends StatefulWidget {
-  const Shell({super.key, this.credentials, this.onDisconnect, this.api, this.offline, this.onSync});
+  const Shell({super.key, this.credentials, this.onDisconnect, this.api, this.offline, this.onSync, this.alarms});
+
+  /// The alarms of this device for the settings page; null in demo mode.
+  final AlarmsController? alarms;
 
   /// The offline mode (the bar, the switch, the changes that wait); null in tests that do not need it.
   final OfflineController? offline;
@@ -744,6 +797,7 @@ class _ShellState extends State<Shell> {
       onDisconnect: widget.onDisconnect,
       devicePairing: widget.api == null ? null : ServerDevicePairingApi(widget.api!),
       onSync: widget.onSync,
+      alarms: widget.alarms,
       onShareListening: widget.api?.setShareListening,
       photoBackup: widget.api == null || !photoBackupSupported
           ? null

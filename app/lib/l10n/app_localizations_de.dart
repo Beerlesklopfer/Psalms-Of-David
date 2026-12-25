@@ -3415,4 +3415,159 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get showSpaceLow =>
       'Auf diesem Gerät ist nicht genug Platz für die Diashow.';
+
+  @override
+  String get sleepTimerButton => 'Schlaf-Timer';
+
+  @override
+  String sleepTimerMinutes(int minutes) {
+    return '$minutes Minuten';
+  }
+
+  @override
+  String sleepTimerRemaining(String time) {
+    return 'Noch $time';
+  }
+
+  @override
+  String get sleepTimerHint => 'Die Wiedergabe stoppt nach der gewählten Zeit.';
+
+  @override
+  String get alarmsTitle => 'Wecker';
+
+  @override
+  String get alarmsSettingsHint => 'Wecker mit Musik oder Hörbuch';
+
+  @override
+  String get alarmsEmpty => 'Noch keine Wecker.';
+
+  @override
+  String get alarmsNew => 'Neuer Wecker';
+
+  @override
+  String get alarmsEdit => 'Wecker bearbeiten';
+
+  @override
+  String get alarmsName => 'Name';
+
+  @override
+  String get alarmsTime => 'Uhrzeit';
+
+  @override
+  String get alarmsOnce => 'Einmalig';
+
+  @override
+  String get alarmsOnceHint => 'Klingelt einmal und ist danach aus.';
+
+  @override
+  String get alarmsWeekdays => 'Wochentage';
+
+  @override
+  String get alarmsDayMon => 'Mo';
+
+  @override
+  String get alarmsDayTue => 'Di';
+
+  @override
+  String get alarmsDayWed => 'Mi';
+
+  @override
+  String get alarmsDayThu => 'Do';
+
+  @override
+  String get alarmsDayFri => 'Fr';
+
+  @override
+  String get alarmsDaySat => 'Sa';
+
+  @override
+  String get alarmsDaySun => 'So';
+
+  @override
+  String get alarmsSource => 'Quelle';
+
+  @override
+  String get alarmsNoSource => 'Keine Quelle gewählt';
+
+  @override
+  String get alarmsSourceBook => 'Buch';
+
+  @override
+  String get alarmsSourceAlbum => 'Album';
+
+  @override
+  String get alarmsSourcePlaylist => 'Playlist';
+
+  @override
+  String alarmsSourceLine(String kind, String title) {
+    return '$kind: $title';
+  }
+
+  @override
+  String get alarmsSourceMissing => 'Nicht in der Bibliothek';
+
+  @override
+  String get alarmsChooseSource => 'Quelle wählen';
+
+  @override
+  String get alarmsSearchHint => 'In der Bibliothek suchen';
+
+  @override
+  String get alarmsNothingFound => 'Nichts gefunden.';
+
+  @override
+  String get alarmsSnooze => 'Schlummern';
+
+  @override
+  String get alarmsFadeIn => 'Ausblenden';
+
+  @override
+  String alarmsSeconds(int seconds) {
+    return '$seconds s';
+  }
+
+  @override
+  String get alarmsVolume => 'Lautstärke';
+
+  @override
+  String alarmsPercent(int percent) {
+    return '$percent %';
+  }
+
+  @override
+  String get alarmsDstWarning =>
+      'Diese Uhrzeit kommt am Tag der Zeitumstellung zweimal vor. Der Wecker klingelt beim ersten Mal.';
+
+  @override
+  String get alarmsSave => 'Speichern';
+
+  @override
+  String get alarmsDelete => 'Löschen';
+
+  @override
+  String get alarmsDeleteTitle => 'Wecker löschen?';
+
+  @override
+  String alarmsDeleteBody(String name) {
+    return '„$name“ wird gelöscht.';
+  }
+
+  @override
+  String get alarmsEnabledTooltip => 'Wecker an oder aus';
+
+  @override
+  String get alarmsNameRequired => 'Bitte einen Namen eingeben.';
+
+  @override
+  String get alarmsSourceRequired => 'Bitte eine Quelle wählen.';
+
+  @override
+  String get alarmsSaveFailed => 'Der Wecker konnte nicht gespeichert werden.';
+
+  @override
+  String get alarmsNoDevice =>
+      'Dieses Gerät ist dem Server noch nicht bekannt.';
+
+  @override
+  String get alarmsNoServer => 'Die Wecker brauchen den Server.';
 }

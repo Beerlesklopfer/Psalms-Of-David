@@ -1152,5 +1152,97 @@
   "showWithMusic": "mit Musik",
   "showNoServer": "Ohne Server lassen sich die Diashows auf diesem Gerät trotzdem zeigen.",
   "showNoVideoHere": "Dieses Gerät zeigt ein Video als Bild.",
-  "showSpaceLow": "Auf diesem Gerät ist nicht genug Platz für die Diashow."
+  "showSpaceLow": "Auf diesem Gerät ist nicht genug Platz für die Diashow.",
+  "sleepTimerButton": "Schlaf-Timer",
+  "sleepTimerMinutes": "{minutes} Minuten",
+  "@sleepTimerMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "sleepTimerRemaining": "Noch {time}",
+  "@sleepTimerRemaining": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "sleepTimerHint": "Die Wiedergabe stoppt nach der gewählten Zeit.",
+  "alarmsTitle": "Wecker",
+  "alarmsSettingsHint": "Wecker mit Musik oder Hörbuch",
+  "alarmsEmpty": "Noch keine Wecker.",
+  "alarmsNew": "Neuer Wecker",
+  "alarmsEdit": "Wecker bearbeiten",
+  "alarmsName": "Name",
+  "alarmsTime": "Uhrzeit",
+  "alarmsOnce": "Einmalig",
+  "alarmsOnceHint": "Klingelt einmal und ist danach aus.",
+  "alarmsWeekdays": "Wochentage",
+  "alarmsDayMon": "Mo",
+  "alarmsDayTue": "Di",
+  "alarmsDayWed": "Mi",
+  "alarmsDayThu": "Do",
+  "alarmsDayFri": "Fr",
+  "alarmsDaySat": "Sa",
+  "alarmsDaySun": "So",
+  "alarmsSource": "Quelle",
+  "alarmsNoSource": "Keine Quelle gewählt",
+  "alarmsSourceBook": "Buch",
+  "alarmsSourceAlbum": "Album",
+  "alarmsSourcePlaylist": "Playlist",
+  "alarmsSourceLine": "{kind}: {title}",
+  "@alarmsSourceLine": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmsSourceMissing": "Nicht in der Bibliothek",
+  "alarmsChooseSource": "Quelle wählen",
+  "alarmsSearchHint": "In der Bibliothek suchen",
+  "alarmsNothingFound": "Nichts gefunden.",
+  "alarmsSnooze": "Schlummern",
+  "alarmsFadeIn": "Ausblenden",
+  "alarmsSeconds": "{seconds} s",
+  "@alarmsSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmsVolume": "Lautstärke",
+  "alarmsPercent": "{percent} %",
+  "@alarmsPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmsDstWarning": "Diese Uhrzeit kommt am Tag der Zeitumstellung zweimal vor. Der Wecker klingelt beim ersten Mal.",
+  "alarmsSave": "Speichern",
+  "alarmsDelete": "Löschen",
+  "alarmsDeleteTitle": "Wecker löschen?",
+  "alarmsDeleteBody": "„{name}“ wird gelöscht.",
+  "@alarmsDeleteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmsEnabledTooltip": "Wecker an oder aus",
+  "alarmsNameRequired": "Bitte einen Namen eingeben.",
+  "alarmsSourceRequired": "Bitte eine Quelle wählen.",
+  "alarmsSaveFailed": "Der Wecker konnte nicht gespeichert werden.",
+  "alarmsNoDevice": "Dieses Gerät ist dem Server noch nicht bekannt.",
+  "alarmsNoServer": "Die Wecker brauchen den Server."
 }

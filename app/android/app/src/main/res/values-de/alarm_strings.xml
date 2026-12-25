@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Der Wecker, der auf dem Handy ohne die App klingelt: Benachrichtigung und ihre Knöpfe. -->
+<resources>
+    <string name="alarm_channel_name">Wecker</string>
+    <string name="alarm_default_title">Wecker</string>
+    <string name="alarm_ringing">Wecker klingelt</string>
+    <string name="alarm_playing">Musik läuft</string>
+    <string name="alarm_snooze">Schlummern</string>
+    <string name="alarm_off">Ausschalten</string>
+</resources>

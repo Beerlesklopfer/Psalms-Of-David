@@ -1535,5 +1535,97 @@
   "showWithMusic": "with music",
   "showNoServer": "Without the server, the slideshows on this device can still be shown.",
   "showNoVideoHere": "This device shows a video as its picture.",
-  "showSpaceLow": "There is not enough room on this device for the slideshow."
+  "showSpaceLow": "There is not enough room on this device for the slideshow.",
+  "sleepTimerButton": "Sleep timer",
+  "sleepTimerMinutes": "{minutes} minutes",
+  "@sleepTimerMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "sleepTimerRemaining": "{time} left",
+  "@sleepTimerRemaining": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "sleepTimerHint": "The playback stops after the chosen time.",
+  "alarmsTitle": "Alarms",
+  "alarmsSettingsHint": "Alarms with music or an audiobook",
+  "alarmsEmpty": "No alarms yet.",
+  "alarmsNew": "New alarm",
+  "alarmsEdit": "Edit alarm",
+  "alarmsName": "Name",
+  "alarmsTime": "Time",
+  "alarmsOnce": "Once",
+  "alarmsOnceHint": "Rings once, then it is switched off.",
+  "alarmsWeekdays": "Weekdays",
+  "alarmsDayMon": "Mon",
+  "alarmsDayTue": "Tue",
+  "alarmsDayWed": "Wed",
+  "alarmsDayThu": "Thu",
+  "alarmsDayFri": "Fri",
+  "alarmsDaySat": "Sat",
+  "alarmsDaySun": "Sun",
+  "alarmsSource": "Source",
+  "alarmsNoSource": "No source chosen",
+  "alarmsSourceBook": "Book",
+  "alarmsSourceAlbum": "Album",
+  "alarmsSourcePlaylist": "Playlist",
+  "alarmsSourceLine": "{kind}: {title}",
+  "@alarmsSourceLine": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmsSourceMissing": "Not in the library",
+  "alarmsChooseSource": "Choose a source",
+  "alarmsSearchHint": "Search the library",
+  "alarmsNothingFound": "Nothing found.",
+  "alarmsSnooze": "Snooze",
+  "alarmsFadeIn": "Fade in",
+  "alarmsSeconds": "{seconds} s",
+  "@alarmsSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmsVolume": "Volume",
+  "alarmsPercent": "{percent} %",
+  "@alarmsPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "alarmsDstWarning": "This time occurs twice on the day the clocks change back. The alarm rings the first time.",
+  "alarmsSave": "Save",
+  "alarmsDelete": "Delete",
+  "alarmsDeleteTitle": "Delete alarm?",
+  "alarmsDeleteBody": "\"{name}\" is deleted.",
+  "@alarmsDeleteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "alarmsEnabledTooltip": "Alarm on or off",
+  "alarmsNameRequired": "Please enter a name.",
+  "alarmsSourceRequired": "Please choose a source.",
+  "alarmsSaveFailed": "The alarm could not be saved.",
+  "alarmsNoDevice": "This device is not known to the server yet.",
+  "alarmsNoServer": "The alarms need the server."
 }

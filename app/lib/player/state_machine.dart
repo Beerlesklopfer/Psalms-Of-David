@@ -63,6 +63,28 @@ class Env {
 
 const Object _keep = Object();
 
+/// The sleep timer and the sleep phase (docs/spec-sleep-and-alarm.md). Invariant: a timer only runs while a phase is open.
+class SleepState {
+  const SleepState({this.endsAtMs, this.phaseOpen = false});
+
+  /// When the sleep timer runs out (Unix ms), or null without a timer. The clock runs on while paused (E3).
+  final int? endsAtMs;
+
+  /// A sleep phase is open: what plays is not counted (no heard marks, no plays) until it is closed.
+  final bool phaseOpen;
+}
+
+/// Why a sleep phase ends. [wire] is the value of `sleep_phase.end_reason` on the server.
+enum SleepEndReason {
+  user('user'),
+  endOfBook('end_of_book'),
+  exit('exit'),
+  alarm('alarm');
+
+  const SleepEndReason(this.wire);
+  final String wire;
+}
+
 /// What every state carries: the open book, the place in it and the bookkeeping.
 class Core {
   const Core({
@@ -79,12 +101,14 @@ class Core {
     this.lastWrittenMs = 0,
     this.heard = const {},
     this.env = const Env(),
+    this.sleep = const SleepState(),
   });
 
   final LibraryItemData? book;
   final int trackIndex;
   final int positionMs;
   final double speed;
+  final SleepState sleep;
 
   /// Which track the backend has loaded, as `bookId:trackIndex`.
   final String? loadedKey;
@@ -128,8 +152,10 @@ class Core {
     int? lastWrittenMs,
     Set<String>? heard,
     Env? env,
+    SleepState? sleep,
   }) =>
       Core(
+        sleep: sleep ?? this.sleep,
         book: identical(book, _keep) ? this.book : book as LibraryItemData?,
         trackIndex: trackIndex ?? this.trackIndex,
         positionMs: positionMs ?? this.positionMs,
@@ -411,6 +437,36 @@ class PrefetchFailed extends EngineEvent {
   final String key;
 }
 
+/// The sleep timer is set: after [durationMs] the playback stops. A sleep phase opens now, unless one is open already.
+class SleepTimerStart extends EngineEvent {
+  const SleepTimerStart(super.nowMs, this.durationMs);
+  final int durationMs;
+}
+
+/// The sleep timer is taken off. An open sleep phase stays open (only the alarm, the end of the book, a book change or the exit end it).
+class SleepTimerCancel extends EngineEvent {
+  const SleepTimerCancel(super.nowMs);
+}
+
+/// The alarm [alarmId] rings: the open book plays (the shell opens the source first). A running sleep timer is taken off, so that
+/// it does not stop the alarm.
+class AlarmRing extends EngineEvent {
+  const AlarmRing(super.nowMs, this.alarmId);
+  final int alarmId;
+}
+
+/// Snooze: the playback stops, the sleep phase stays open. [snoozeS] is the snooze length; the machine does not compute the next
+/// ring (the alarm logic does).
+class AlarmSnooze extends EngineEvent {
+  const AlarmSnooze(super.nowMs, this.snoozeS);
+  final int snoozeS;
+}
+
+/// The alarm is switched off: the playback stops and an open sleep phase ends with [SleepEndReason.alarm].
+class AlarmOff extends EngineEvent {
+  const AlarmOff(super.nowMs);
+}
+
 // ---- Effects --------------------------------------------------------------------------------------
 
 /// What the shell has to do. Plain data; two effects are equal if they have the same fields (the table tests compare them).
@@ -595,6 +651,29 @@ class ClearQueuedNext extends Effect {
   List<Object?> get props => [];
 }
 
+/// A sleep phase begins: the sleep timer was set. [trackId] is the server id of the track (null for a file without one), [atMs] the
+/// start (the "Einschlafstelle"). The shell puts it into the outbox (see the spec, and the note in `engine.dart`).
+class StartSleepPhase extends Effect {
+  const StartSleepPhase(this.bookId, this.trackId, this.positionMs, this.atMs);
+  final String bookId;
+  final int? trackId;
+  final int positionMs;
+  final int atMs;
+  @override
+  List<Object?> get props => [bookId, trackId, positionMs, atMs];
+}
+
+/// The open sleep phase ends at the place [trackId]/[positionMs] (the "Aufwachstelle").
+class EndSleepPhase extends Effect {
+  const EndSleepPhase(this.atMs, this.trackId, this.positionMs, this.reason);
+  final int atMs;
+  final int? trackId;
+  final int positionMs;
+  final SleepEndReason reason;
+  @override
+  List<Object?> get props => [atMs, trackId, positionMs, reason];
+}
+
 /// Publish the coarse snapshot (the state changed, or a command was handled).
 class EmitSnapshot extends Effect {
   const EmitSnapshot();
@@ -669,6 +748,12 @@ Transition _step(EngineState s, EngineEvent e) {
       final rep = _report(core, now);
       core = rep.$1;
       eff.addAll(rep.$2);
+      // Another book: an open sleep phase ends here, at the place of the book that was open.
+      if (c.book?.id != e.book.id) {
+        final closed = _closeSleep(core, now, SleepEndReason.user);
+        core = closed.$1;
+        eff.addAll(closed.$2);
+      }
       final track = e.trackIndex ?? 0;
       core = core.copyWith(
         book: e.book,
@@ -722,14 +807,37 @@ Transition _step(EngineState s, EngineEvent e) {
     case SetSpeed():
       return _to(s.withCore(c.copyWith(speed: e.speed)), [if (c.useBackend) SetBackendSpeed(e.speed)]);
     case SetPlace():
-      var core = c.copyWith(
-        book: e.clearItem ? null : (e.book ?? c.book),
+      // A book that is left (taken away, or another one put in its place) ends an open sleep phase at the old place.
+      final leaving = c.book != null && (e.clearItem || (e.book != null && e.book!.id != c.book!.id));
+      final closed = leaving ? _closeSleep(c, now, SleepEndReason.user) : (c, const <Effect>[]);
+      var core = closed.$1.copyWith(
+        book: e.clearItem ? null : (e.book ?? closed.$1.book),
         trackIndex: e.trackIndex,
         positionMs: e.positionMs,
       );
-      if (core.book == null) return _to(Idle(core.copyWith(loadedKey: null)));
-      if (s is Idle) return _to(Paused(core));
-      return _to(s.withCore(core));
+      if (core.book == null) return _to(Idle(core.copyWith(loadedKey: null)), closed.$2);
+      if (s is Idle) return _to(Paused(core), closed.$2);
+      return _to(s.withCore(core), closed.$2);
+    case SleepTimerStart():
+      final b = c.book;
+      if (b == null) return _noop(s);
+      final core = c.copyWith(sleep: SleepState(endsAtMs: now + e.durationMs, phaseOpen: true));
+      return _to(s.withCore(core), [if (!c.sleep.phaseOpen) StartSleepPhase(b.id, c.track?.partId, c.positionMs, now)]);
+    case SleepTimerCancel():
+      if (c.sleep.endsAtMs == null) return _noop(s);
+      return _to(s.withCore(c.copyWith(sleep: SleepState(phaseOpen: c.sleep.phaseOpen))));
+    case AlarmRing():
+      if (c.book == null || s.wantsPlay) return _noop(s);
+      final awake = c.copyWith(sleep: SleepState(phaseOpen: c.sleep.phaseOpen));
+      return _setPlaying(s, awake, true, LoadReason.resume, now, const []);
+    case AlarmSnooze():
+      if (!s.wantsPlay) return _noop(s);
+      return _setPlaying(s, c, false, LoadReason.resume, now, const []);
+    case AlarmOff():
+      final closed = _closeSleep(c, now, SleepEndReason.alarm);
+      if (s.wantsPlay) return _setPlaying(s, closed.$1, false, LoadReason.resume, now, closed.$2);
+      if (identical(closed.$1, c)) return _noop(s);
+      return _to(s.withCore(closed.$1), closed.$2);
     case Halt():
       final core = c.copyWith(loadedKey: null);
       return _to(core.book == null ? Idle(core) : Paused(core), [const StopTick(), if (c.env.hasBackend) const StopBackend()]);
@@ -745,7 +853,8 @@ Transition _step(EngineState s, EngineEvent e) {
       return _to(s.withCore(second.$1), [...first.$2, ...second.$2]);
     case Dispose():
       final rep = _report(c, now);
-      return _to(Closed(rep.$1), [...rep.$2, const StopTick(), if (c.env.hasBackend) const DisposeBackend()]);
+      final closed = _closeSleep(rep.$1, now, SleepEndReason.exit);
+      return _to(Closed(closed.$1), [...rep.$2, ...closed.$2, const StopTick(), if (c.env.hasBackend) const DisposeBackend()]);
     case Tick():
       return _tick(s, e);
     case ExternalChange():
@@ -761,6 +870,10 @@ Transition _step(EngineState s, EngineEvent e) {
     case BackendLoaded():
       if (s is! Loading || e.key != c.key) return _noop(s);
       final core = c.copyWith(loadedKey: e.key);
+      // The sleep timer ran out while the file was fetched: the backend (which started with the wish to play) is paused again.
+      if (s.wantPlay && _sleepDue(core, now)) {
+        return _to(Paused(core.copyWith(sleep: SleepState(phaseOpen: core.sleep.phaseOpen))), const [PausePlayback()]);
+      }
       return _to(s.wantPlay ? Playing(core) : Paused(core));
     case LoadFailed():
       if (s is! Loading || e.key != c.key) return _noop(s);
@@ -783,7 +896,7 @@ Transition _step(EngineState s, EngineEvent e) {
       r = _report(core, now, finished: true);
       core = r.$1;
       eff.addAll(r.$2);
-      eff.add(TrackEnded(b.id, c.trackIndex));
+      eff.addAll(_played(core, b.id, c.trackIndex));
       core = core.copyWith(trackIndex: e.trackIndex, positionMs: 0, loadedKey: '${b.id}:${e.trackIndex}', queuedKey: null);
       r = _prefetch(core);
       core = r.$1;
@@ -802,6 +915,11 @@ Transition _step(EngineState s, EngineEvent e) {
 
 /// The new state for [wantPlay], after the backend has been told (see [_sync]), plus the clock.
 Transition _setPlaying(EngineState s, Core c, bool value, LoadReason reason, int now, List<Effect> before) {
+  // The sleep timer ran out while nothing played: a wish to play is refused at once and the timer is taken off (the phase stays open).
+  if (value && _sleepDue(c, now)) {
+    final stopped = c.copyWith(sleep: SleepState(phaseOpen: c.sleep.phaseOpen));
+    return _to(s is Failed || s is Unplayable ? s.withCore(stopped) : Paused(stopped), before);
+  }
   var core = c;
   final eff = <Effect>[const StopTick(), ...before];
   if (!value) {
@@ -858,6 +976,7 @@ Transition _tick(EngineState s, Tick e) {
   final t = c.track;
   final b = c.book;
   if (t == null || b == null) return _noop(s);
+  if (_sleepDue(c, e.nowMs)) return _sleepStop(s, e.nowMs);
   final eff = <Effect>[];
   final last = b.tracks.length - 1;
   if (c.useBackend) {
@@ -878,13 +997,14 @@ Transition _tick(EngineState s, Tick e) {
       r = _report(core, e.nowMs, finished: true);
       core = r.$1;
       eff.addAll(r.$2);
-      eff.add(TrackEnded(b.id, c.trackIndex));
+      eff.addAll(_played(core, b.id, c.trackIndex));
       if (c.trackIndex < last) {
         // The end of every track is reported, not only the last one: the server counts a play from it.
         final synced = _sync(s, core.copyWith(trackIndex: c.trackIndex + 1, positionMs: 0), true, LoadReason.next, eff);
         return synced;
       }
-      return _to(Ended(core), [...eff, const StopTick()]);
+      final closed = _closeSleep(core, e.nowMs, SleepEndReason.endOfBook);
+      return _to(Ended(closed.$1), [...eff, ...closed.$2, const StopTick()]);
     }
     if (o.state == BackendState.failed) {
       return _to(Failed(core, o.errorMessage ?? 'playback failed', kind: o.errorKind), [...eff, const StopTick()]);
@@ -898,12 +1018,33 @@ Transition _tick(EngineState s, Tick e) {
   eff.addAll(r.$2);
   if (core.positionMs >= t.lengthMs) {
     if (c.trackIndex < last) return _to(Playing(core.copyWith(trackIndex: c.trackIndex + 1, positionMs: 0)), eff);
-    return _to(Ended(core.copyWith(positionMs: t.lengthMs)), [...eff, const StopTick()]);
+    final closed = _closeSleep(core.copyWith(positionMs: t.lengthMs), e.nowMs, SleepEndReason.endOfBook);
+    return _to(Ended(closed.$1), [...eff, ...closed.$2, const StopTick()]);
   }
   return _to(s.withCore(core), eff);
 }
 
+/// The sleep timer ran out while the clock ran: the playback stops and the place is reported. The phase stays open.
+Transition _sleepStop(EngineState s, int now) {
+  final stopped = s.core.copyWith(sleep: SleepState(phaseOpen: s.core.sleep.phaseOpen));
+  final rep = _report(stopped, now);
+  return _to(Paused(rep.$1), [const StopTick(), ...rep.$2, if (rep.$1.useBackend) const PausePlayback()]);
+}
+
+bool _sleepDue(Core c, int now) => c.sleep.endsAtMs != null && now >= c.sleep.endsAtMs!;
+
+/// Closes the open sleep phase at the place [c] is at (the timer goes with it). Nothing if no phase is open.
+(Core, List<Effect>) _closeSleep(Core c, int now, SleepEndReason reason) {
+  if (!c.sleep.phaseOpen) return (c, const []);
+  return (c.copyWith(sleep: const SleepState()), [EndSleepPhase(now, c.track?.partId, c.positionMs, reason)]);
+}
+
+/// A track played to its end counts as a play only outside a sleep phase.
+List<Effect> _played(Core c, String bookId, int trackIndex) => c.sleep.phaseOpen ? const [] : [TrackEnded(bookId, trackIndex)];
+
 (Core, List<Effect>) _markHeard(Core c, {bool ended = false}) {
+  // Listening inside a sleep phase is not counted (the progress is still reported).
+  if (c.sleep.phaseOpen) return (c, const []);
   final b = c.book, t = c.track;
   if (b == null || t == null || t.live || b.kind == 'radio') return (c, const []);
   if (!(ended || (t.lengthMs > 0 && c.positionMs >= t.lengthMs - _heardTailMs))) return (c, const []);

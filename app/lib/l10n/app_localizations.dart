@@ -5668,6 +5668,288 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'There is not enough room on this device for the slideshow.'**
   String get showSpaceLow;
+
+  /// No description provided for @sleepTimerButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Sleep timer'**
+  String get sleepTimerButton;
+
+  /// No description provided for @sleepTimerMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} minutes'**
+  String sleepTimerMinutes(int minutes);
+
+  /// No description provided for @sleepTimerRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'{time} left'**
+  String sleepTimerRemaining(String time);
+
+  /// No description provided for @sleepTimerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The playback stops after the chosen time.'**
+  String get sleepTimerHint;
+
+  /// No description provided for @alarmsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Alarms'**
+  String get alarmsTitle;
+
+  /// No description provided for @alarmsSettingsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Alarms with music or an audiobook'**
+  String get alarmsSettingsHint;
+
+  /// No description provided for @alarmsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No alarms yet.'**
+  String get alarmsEmpty;
+
+  /// No description provided for @alarmsNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New alarm'**
+  String get alarmsNew;
+
+  /// No description provided for @alarmsEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit alarm'**
+  String get alarmsEdit;
+
+  /// No description provided for @alarmsName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get alarmsName;
+
+  /// No description provided for @alarmsTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
+  String get alarmsTime;
+
+  /// No description provided for @alarmsOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'Once'**
+  String get alarmsOnce;
+
+  /// No description provided for @alarmsOnceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Rings once, then it is switched off.'**
+  String get alarmsOnceHint;
+
+  /// No description provided for @alarmsWeekdays.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekdays'**
+  String get alarmsWeekdays;
+
+  /// No description provided for @alarmsDayMon.
+  ///
+  /// In en, this message translates to:
+  /// **'Mon'**
+  String get alarmsDayMon;
+
+  /// No description provided for @alarmsDayTue.
+  ///
+  /// In en, this message translates to:
+  /// **'Tue'**
+  String get alarmsDayTue;
+
+  /// No description provided for @alarmsDayWed.
+  ///
+  /// In en, this message translates to:
+  /// **'Wed'**
+  String get alarmsDayWed;
+
+  /// No description provided for @alarmsDayThu.
+  ///
+  /// In en, this message translates to:
+  /// **'Thu'**
+  String get alarmsDayThu;
+
+  /// No description provided for @alarmsDayFri.
+  ///
+  /// In en, this message translates to:
+  /// **'Fri'**
+  String get alarmsDayFri;
+
+  /// No description provided for @alarmsDaySat.
+  ///
+  /// In en, this message translates to:
+  /// **'Sat'**
+  String get alarmsDaySat;
+
+  /// No description provided for @alarmsDaySun.
+  ///
+  /// In en, this message translates to:
+  /// **'Sun'**
+  String get alarmsDaySun;
+
+  /// No description provided for @alarmsSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get alarmsSource;
+
+  /// No description provided for @alarmsNoSource.
+  ///
+  /// In en, this message translates to:
+  /// **'No source chosen'**
+  String get alarmsNoSource;
+
+  /// No description provided for @alarmsSourceBook.
+  ///
+  /// In en, this message translates to:
+  /// **'Book'**
+  String get alarmsSourceBook;
+
+  /// No description provided for @alarmsSourceAlbum.
+  ///
+  /// In en, this message translates to:
+  /// **'Album'**
+  String get alarmsSourceAlbum;
+
+  /// No description provided for @alarmsSourcePlaylist.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist'**
+  String get alarmsSourcePlaylist;
+
+  /// No description provided for @alarmsSourceLine.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind}: {title}'**
+  String alarmsSourceLine(String kind, String title);
+
+  /// No description provided for @alarmsSourceMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in the library'**
+  String get alarmsSourceMissing;
+
+  /// No description provided for @alarmsChooseSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a source'**
+  String get alarmsChooseSource;
+
+  /// No description provided for @alarmsSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search the library'**
+  String get alarmsSearchHint;
+
+  /// No description provided for @alarmsNothingFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing found.'**
+  String get alarmsNothingFound;
+
+  /// No description provided for @alarmsSnooze.
+  ///
+  /// In en, this message translates to:
+  /// **'Snooze'**
+  String get alarmsSnooze;
+
+  /// No description provided for @alarmsFadeIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Fade in'**
+  String get alarmsFadeIn;
+
+  /// No description provided for @alarmsSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} s'**
+  String alarmsSeconds(int seconds);
+
+  /// No description provided for @alarmsVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume'**
+  String get alarmsVolume;
+
+  /// No description provided for @alarmsPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent} %'**
+  String alarmsPercent(int percent);
+
+  /// No description provided for @alarmsDstWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'This time occurs twice on the day the clocks change back. The alarm rings the first time.'**
+  String get alarmsDstWarning;
+
+  /// No description provided for @alarmsSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get alarmsSave;
+
+  /// No description provided for @alarmsDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get alarmsDelete;
+
+  /// No description provided for @alarmsDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete alarm?'**
+  String get alarmsDeleteTitle;
+
+  /// No description provided for @alarmsDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{name}\" is deleted.'**
+  String alarmsDeleteBody(String name);
+
+  /// No description provided for @alarmsEnabledTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm on or off'**
+  String get alarmsEnabledTooltip;
+
+  /// No description provided for @alarmsNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a name.'**
+  String get alarmsNameRequired;
+
+  /// No description provided for @alarmsSourceRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Please choose a source.'**
+  String get alarmsSourceRequired;
+
+  /// No description provided for @alarmsSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The alarm could not be saved.'**
+  String get alarmsSaveFailed;
+
+  /// No description provided for @alarmsNoDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'This device is not known to the server yet.'**
+  String get alarmsNoDevice;
+
+  /// No description provided for @alarmsNoServer.
+  ///
+  /// In en, this message translates to:
+  /// **'The alarms need the server.'**
+  String get alarmsNoServer;
 }
 
 class _AppLocalizationsDelegate

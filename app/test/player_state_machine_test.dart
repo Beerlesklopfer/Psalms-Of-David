@@ -447,4 +447,42 @@ void main() {
       expect(r.state.core.prefetchedKey, isNull);
     });
   });
+
+  group('sleep timer and alarm in the table (the full cases are in sleep_machine_test.dart)', () {
+    test('a state that does not play ignores cancel and alarm off without a timer or an open phase', () {
+      final states = <EngineState>[
+        Idle(_core(null)),
+        Paused(_core(_server, loaded: '7:0')),
+        Loading(_core(_server), wantPlay: false, reason: LoadReason.open),
+        Ended(_core(_server, index: 2, pos: 60000, loaded: '7:2')),
+        Failed(_core(_server), 'x'),
+        Unplayable(_core(_server), 0),
+      ];
+      for (final s in states) {
+        for (final e in <EngineEvent>[const SleepTimerCancel(_now), const AlarmOff(_now), const AlarmSnooze(_now, 540)]) {
+          final r = transition(s, e);
+          expect(r.state, same(s), reason: '$s ${e.runtimeType}');
+          expect(r.effects, isEmpty, reason: '$s ${e.runtimeType}');
+        }
+      }
+    });
+
+    test('without a book, the sleep timer and the alarm ring do nothing', () {
+      final s = Idle(_core(null));
+      for (final e in <EngineEvent>[const SleepTimerStart(_now, 60000), const AlarmRing(_now, 1), const AlarmSnooze(_now, 540), const AlarmOff(_now)]) {
+        final r = transition(s, e);
+        expect(r.state, same(s), reason: e.runtimeType.toString());
+        expect(r.effects, isEmpty, reason: e.runtimeType.toString());
+      }
+    });
+
+    test('a closed machine ignores the sleep timer and the alarm events', () {
+      final s = Closed(_core(_server, loaded: '7:0'));
+      for (final e in <EngineEvent>[const SleepTimerStart(_now, 60000), const SleepTimerCancel(_now), const AlarmRing(_now, 1), const AlarmSnooze(_now, 540), const AlarmOff(_now)]) {
+        final r = transition(s, e);
+        expect(r.state, same(s), reason: e.runtimeType.toString());
+        expect(r.effects, isEmpty, reason: e.runtimeType.toString());
+      }
+    });
+  });
 }

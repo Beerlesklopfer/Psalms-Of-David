@@ -59,6 +59,13 @@ import workmanager_apple
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     registerVoiceChannel(engineBridge)
+    registerAlarmChannel(engineBridge)
+  }
+
+  /// The alarm channel 'psalm/alarm' (AlarmBridge.swift): AlarmKit on iOS 26 and newer.
+  private func registerAlarmChannel(_ engineBridge: FlutterImplicitEngineBridge) {
+    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PsalmsAlarm") else { return }
+    AlarmBridge.register(messenger: registrar.messenger())
   }
 
   /// Siri / Shortcuts (PsalmsIntents.swift) leave a JSON command in UserDefaults; Flutter takes it once with `takePending`.

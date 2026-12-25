@@ -3,6 +3,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../alarm/alarms_controller.dart';
 import '../audio/audio_backend.dart';
 import '../l10n/app_localizations.dart';
 import '../labels.dart';
@@ -20,6 +21,7 @@ import '../theme_mode.dart';
 import '../server/device_pairing.dart';
 import 'connect_device.dart';
 import 'about_screen.dart';
+import 'alarms_screen.dart';
 import 'labels_ui.dart';
 import 'podcast_downloads_ui.dart';
 import '../widgets.dart';
@@ -34,8 +36,12 @@ class SettingsScreen extends StatelessWidget {
     this.onSync,
     this.onShareListening,
     this.photoBackup,
+    this.alarms,
     this.openUrl = _launch,
   });
+
+  /// The alarms of this device (`docs/spec-sleep-and-alarm.md`); null in demo mode. The entry shows only with a server.
+  final AlarmsController? alarms;
 
   /// The photo backup of this device (Android, with a server); null elsewhere. The card shows only when the server has the backup on.
   final PhotoBackupController? photoBackup;
@@ -141,6 +147,23 @@ class SettingsScreen extends StatelessWidget {
         if (devicePairing != null && creds != null) ...[
           _GroupTitle(icon: Icons.devices_outlined, title: l.settingsGroupDevices),
           ConnectDeviceCard(api: devicePairing!, credentials: creds),
+          const SizedBox(height: 24),
+        ],
+        // The alarms: with a server only (they are kept on the server and rung from this device).
+        if (alarms case final alarms? when creds != null) ...[
+          _GroupTitle(icon: Icons.alarm, title: l.alarmsTitle),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              key: const ValueKey('open-alarms'),
+              leading: Icon(Icons.alarm, color: cs.primary),
+              title: Text(l.alarmsTitle),
+              subtitle: Text(l.alarmsSettingsHint),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AlarmsScreen(controller: alarms))),
+            ),
+          ),
           const SizedBox(height: 24),
         ],
         _GroupTitle(icon: Icons.dns_outlined, title: l.settingsGroupServer),
