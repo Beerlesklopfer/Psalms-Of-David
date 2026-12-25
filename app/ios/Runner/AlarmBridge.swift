@@ -47,7 +47,7 @@ enum AlarmBridge {
     channel = ch
     ch.setMethodCallHandler { call, result in
       #if canImport(AlarmKit)
-      if #available(iOS 26.1, *) {
+      if #available(iOS 26.0, *) {
         handleAlarmKit(call, result)
         return
       }
@@ -55,7 +55,7 @@ enum AlarmBridge {
       unsupported(call, result)
     }
     #if canImport(AlarmKit)
-    if #available(iOS 26.1, *) {
+    if #available(iOS 26.0, *) {
       Task { @MainActor in AlarmKitStore.startObserving() }
     }
     #endif
@@ -78,7 +78,7 @@ enum AlarmBridge {
   }
 
   #if canImport(AlarmKit)
-  @available(iOS 26.1, *)
+  @available(iOS 26.0, *)
   private static func handleAlarmKit(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     // Flutter calls the handler on the main thread; the store is main-actor isolated.
     Task { @MainActor in
@@ -143,7 +143,7 @@ struct PsalmAlarmEvent: Codable, Equatable {
 /// Metadata for the AlarmKit attributes. Nothing is needed here yet.
 struct PsalmAlarmMetadata: AlarmMetadata, Codable, Hashable, Sendable {}
 
-@available(iOS 26.1, *)
+@available(iOS 26.0, *)
 @MainActor
 enum AlarmKitStore {
   private static let planKey = "psalm.alarm.plan"  // [PsalmPlannedRing]
@@ -326,34 +326,60 @@ enum AlarmKitStore {
     save(specs.map { PsalmPlannedRing(id: $0.id, nextFireAt: $0.nextFireAt) }, planKey)
   }
 
-  /// The ring: system tone, a snooze button (after snoozeS seconds the alarm rings again) and the stop button ("Aus").
+  /// The ring: system tone, the stop button ("Aus") and, from iOS 26.1, a snooze button (after snoozeS seconds the alarm rings again).
+  /// Why two forms: the alert initializer with a secondary button exists only from iOS 26.1 (CI: "is only available in iOS 26.1 or newer").
+  /// On iOS 26.0 the same alarm rings without the snooze button; the stop button stays.
   private static func scheduleRing(_ spec: PsalmAlarmSpec) async throws {
     let uuid = alarmUUID(alarmId: spec.id, kind: ringKind)
-    let snoozeSeconds = spec.snoozeS ?? 540
-    let snooze = AlarmButton(text: "Schlummern", textColor: .blue, systemImageName: "zzz")  // TODO(unverified): exact initializer labels
-    let alert = AlarmPresentation.Alert(
-      title: "Wecker",
-      secondaryButton: snooze,
-      secondaryButtonBehavior: .countdown)
-    let attributes = AlarmAttributes<PsalmAlarmMetadata>(
-      presentation: AlarmPresentation(alert: alert),
-      metadata: PsalmAlarmMetadata(),
-      tintColor: .blue)
-    let configuration = AlarmManager.AlarmConfiguration<PsalmAlarmMetadata>(
-      countdownDuration: Alarm.CountdownDuration(preAlert: nil, postAlert: TimeInterval(snoozeSeconds)),
-      schedule: .fixed(date(spec.nextFireAt)),
-      attributes: attributes,
-      stopIntent: PsalmAlarmOffIntent(alarmID: uuid.uuidString),
-      secondaryIntent: PsalmAlarmSnoozeIntent(alarmID: uuid.uuidString),
-      sound: .default)  // TODO(unverified): the initializer without appEntityIdentifier; the documentation lists both forms
+    let attributes: AlarmAttributes<PsalmAlarmMetadata>
+    let configuration: AlarmManager.AlarmConfiguration<PsalmAlarmMetadata>
+    if #available(iOS 26.1, *) {
+      let snoozeSeconds = spec.snoozeS ?? 540
+      let snooze = AlarmButton(text: "Schlummern", textColor: .blue, systemImageName: "zzz")  // TODO(unverified): exact initializer labels
+      let alert = AlarmPresentation.Alert(
+        title: "Wecker",
+        secondaryButton: snooze,
+        secondaryButtonBehavior: .countdown)
+      attributes = AlarmAttributes<PsalmAlarmMetadata>(
+        presentation: AlarmPresentation(alert: alert),
+        metadata: PsalmAlarmMetadata(),
+        tintColor: .blue)
+      configuration = AlarmManager.AlarmConfiguration<PsalmAlarmMetadata>(
+        countdownDuration: Alarm.CountdownDuration(preAlert: nil, postAlert: TimeInterval(snoozeSeconds)),
+        schedule: .fixed(date(spec.nextFireAt)),
+        attributes: attributes,
+        stopIntent: PsalmAlarmOffIntent(alarmID: uuid.uuidString),
+        secondaryIntent: PsalmAlarmSnoozeIntent(alarmID: uuid.uuidString),
+        sound: .default)  // TODO(unverified): the initializer without appEntityIdentifier; the documentation lists both forms
+    } else {
+      // iOS 26.0: no snooze button, no countdown, no snooze intent.
+      let alert = AlarmPresentation.Alert(title: "Wecker")  // TODO(unverified): the 26.0 initializer without secondary button
+      attributes = AlarmAttributes<PsalmAlarmMetadata>(
+        presentation: AlarmPresentation(alert: alert),
+        metadata: PsalmAlarmMetadata(),
+        tintColor: .blue)
+      configuration = AlarmManager.AlarmConfiguration<PsalmAlarmMetadata>(
+        countdownDuration: nil,
+        schedule: .fixed(date(spec.nextFireAt)),
+        attributes: attributes,
+        stopIntent: PsalmAlarmOffIntent(alarmID: uuid.uuidString),
+        secondaryIntent: nil,  // TODO(unverified): whether secondaryIntent exists at all in 26.0; if not, drop this line
+        sound: .default)
+    }
     _ = try await AlarmManager.shared.schedule(id: uuid, configuration: configuration)
   }
 
-  /// The one repeat: system tone and the stop button only, no snooze, no countdown.
+  /// The one repeat: system tone and the stop button only, no snooze, no countdown (so the same form on 26.0 and 26.1).
   private static func scheduleRepeat(alarmId: Int, fireMs: Int) async throws {
     let uuid = alarmUUID(alarmId: alarmId, kind: repeatKind)
-    let alert = AlarmPresentation.Alert(title: "Wecker (Wiederholung)", secondaryButton: nil, secondaryButtonBehavior: nil)
-    let attributes = AlarmAttributes<PsalmAlarmMetadata>(
+    let attributes: AlarmAttributes<PsalmAlarmMetadata>
+    let alert: AlarmPresentation.Alert
+    if #available(iOS 26.1, *) {
+      alert = AlarmPresentation.Alert(title: "Wecker (Wiederholung)", secondaryButton: nil, secondaryButtonBehavior: nil)
+    } else {
+      alert = AlarmPresentation.Alert(title: "Wecker (Wiederholung)")  // TODO(unverified): the 26.0 initializer without secondary button
+    }
+    attributes = AlarmAttributes<PsalmAlarmMetadata>(
       presentation: AlarmPresentation(alert: alert),
       metadata: PsalmAlarmMetadata(),
       tintColor: .blue)
@@ -426,7 +452,7 @@ enum AlarmKitStore {
 
 /// "Aus" on the alarm (stopIntent). LiveActivityIntent runs in the app.
 /// TODO(unverified): whether this intent runs in the app process when the app is closed and the phone is locked.
-@available(iOS 26.1, *)
+@available(iOS 26.0, *)
 struct PsalmAlarmOffIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Wecker ausschalten"
 
@@ -448,7 +474,7 @@ struct PsalmAlarmOffIntent: LiveActivityIntent {
 }
 
 /// "Schlummern" on the alarm (secondaryIntent). AlarmKit's countdown rings the alarm again after snoozeS.
-@available(iOS 26.1, *)
+@available(iOS 26.0, *)
 struct PsalmAlarmSnoozeIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Wecker schlummern"
 
