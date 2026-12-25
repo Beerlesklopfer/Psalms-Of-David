@@ -47,7 +47,7 @@ enum AlarmBridge {
     channel = ch
     ch.setMethodCallHandler { call, result in
       #if canImport(AlarmKit)
-      if #available(iOS 26.0, *) {
+      if #available(iOS 26.1, *) {
         handleAlarmKit(call, result)
         return
       }
@@ -55,7 +55,7 @@ enum AlarmBridge {
       unsupported(call, result)
     }
     #if canImport(AlarmKit)
-    if #available(iOS 26.0, *) {
+    if #available(iOS 26.1, *) {
       Task { @MainActor in AlarmKitStore.startObserving() }
     }
     #endif
@@ -78,7 +78,7 @@ enum AlarmBridge {
   }
 
   #if canImport(AlarmKit)
-  @available(iOS 26.0, *)
+  @available(iOS 26.1, *)
   private static func handleAlarmKit(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     // Flutter calls the handler on the main thread; the store is main-actor isolated.
     Task { @MainActor in
@@ -143,7 +143,7 @@ struct PsalmAlarmEvent: Codable, Equatable {
 /// Metadata for the AlarmKit attributes. Nothing is needed here yet.
 struct PsalmAlarmMetadata: AlarmMetadata, Codable, Hashable, Sendable {}
 
-@available(iOS 26.0, *)
+@available(iOS 26.1, *)
 @MainActor
 enum AlarmKitStore {
   private static let planKey = "psalm.alarm.plan"  // [PsalmPlannedRing]
@@ -426,7 +426,7 @@ enum AlarmKitStore {
 
 /// "Aus" on the alarm (stopIntent). LiveActivityIntent runs in the app.
 /// TODO(unverified): whether this intent runs in the app process when the app is closed and the phone is locked.
-@available(iOS 26.0, *)
+@available(iOS 26.1, *)
 struct PsalmAlarmOffIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Wecker ausschalten"
 
@@ -448,7 +448,7 @@ struct PsalmAlarmOffIntent: LiveActivityIntent {
 }
 
 /// "Schlummern" on the alarm (secondaryIntent). AlarmKit's countdown rings the alarm again after snoozeS.
-@available(iOS 26.0, *)
+@available(iOS 26.1, *)
 struct PsalmAlarmSnoozeIntent: LiveActivityIntent {
   static var title: LocalizedStringResource = "Wecker schlummern"
 
