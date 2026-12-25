@@ -8,6 +8,7 @@
 //! - [`null`]: a thread that pulls the same `process` closure at real or accelerated time and keeps
 //!   the samples in memory (and optionally in a file). It needs no sound card and no PipeWire, so decode, seek,
 //!   speed, back pressure and gapless run in plain `cargo test`.
+//! - [`alsa`] (feature `alsa`): plain ALSA for boards without PipeWire; a thread of its own writes to the PCM.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32};
@@ -16,7 +17,10 @@ use std::thread::JoinHandle;
 use crate::Error;
 use crate::engine::{Command, Shared};
 
+#[cfg(feature = "alsa")]
+pub mod alsa;
 pub mod null;
+#[cfg(feature = "pipewire")]
 pub mod pipewire;
 
 /// What one call of the `process` closure produced.

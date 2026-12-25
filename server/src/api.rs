@@ -95,6 +95,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(crate::api_pictures::routes())
         .merge(crate::api_ebooks::routes())
         .merge(crate::api_playlists::routes())
+        .merge(crate::api_alarms::routes())
         .merge(crate::api_cd::routes())
         .merge(crate::api_inbox::routes())
         .layer(axum::middleware::from_fn(crate::actor::scope))
@@ -134,6 +135,8 @@ pub(crate) type ApiResult<T> = Result<T, ApiError>;
 pub struct Device {
     pub user_id: i64,
     pub role: Role,
+    /// The device this session was paired with (from the session row, not from the request); `None` for a browser session.
+    pub device_id: Option<i64>,
     pub(crate) token: String,
 }
 
@@ -152,7 +155,7 @@ impl FromRequestParts<ApiState> for Device {
             .ok_or_else(unauthorized)?;
         let info = state.store.session_for_token(token).await?.ok_or_else(unauthorized)?;
         crate::actor::set(crate::actor::profile(info.user_id));
-        Ok(Device { user_id: info.user_id, role: info.role, token: token.to_owned() })
+        Ok(Device { user_id: info.user_id, role: info.role, device_id: info.device_id, token: token.to_owned() })
     }
 }
 
@@ -1086,9 +1089,12 @@ async fn put_progress(State(s): State<ApiState>, d: Device, Json(req): Json<Prog
     let Some(part) = part.filter(|_| req.position_ms >= 0) else {
         return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "invalid_progress"));
     };
-    // The statistics: a part that reached its end counts once per pass (see plays.rs).
     let at = req.at.map_or_else(now_ms, |at| at.clamp(1, now_ms()));
-    s.store.note_part_progress(d.user_id, part.id, req.position_ms, part.duration_ms, req.finished, at).await?;
+    // The statistics: a part that reached its end counts once per pass (see plays.rs). Listening during a sleep phase of this book
+    // (open at `at`, judged by the time it was heard) is not counted; the progress is kept (docs/spec-sleep-and-alarm.md).
+    if !s.store.asleep_at(d.user_id, req.item_id, at).await? {
+        s.store.note_part_progress(d.user_id, part.id, req.position_ms, part.duration_ms, req.finished, at).await?;
+    }
     s.store
         .save_progress(ProgressUpdate {
             profile_id: d.user_id,

@@ -8,6 +8,7 @@ import '../player_controller.dart';
 import '../stream_info_card.dart';
 import '../widgets.dart';
 import 'item_screen.dart';
+import 'sleep_timer_control.dart';
 
 
 class PlayerScreen extends StatelessWidget {
@@ -156,6 +157,8 @@ class PlayerScreen extends StatelessWidget {
                     ),
                 ],
               ),
+              const SizedBox(height: 12),
+              const Center(child: PlayerSleepTimer()),
               SectionHeader(l.sectionChapters),
               // The tile of the album page (it checks the format, and has the labels and "add to playlist").
               for (final t in book.tracks) TrackTile(book: book, track: t, inPlayer: true),

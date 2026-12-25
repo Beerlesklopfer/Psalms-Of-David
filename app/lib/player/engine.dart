@@ -15,7 +15,7 @@ import 'transport.dart';
 ///
 /// Service-side objects (the backend, the media source) are given to it directly; in a later isolate stage the service builds them itself.
 class PlayerEngine {
-  PlayerEngine({this.backend, MediaSource? source, required this.emit}) : _source = source {
+  PlayerEngine({this.backend, MediaSource? source, required this.emit, this.onSleepPhase}) : _source = source {
     _state = Idle(Core(env: Env(hasBackend: backend != null, hasSource: source != null, gapless: backend?.supportsGapless ?? false)));
     // The system may start or pause the engine (notification, headset, a call, unplugged headphones): the machine follows.
     final b = backend;
@@ -27,6 +27,10 @@ class PlayerEngine {
 
   final AudioBackend? backend;
   final void Function(PlayerEvent event) emit;
+
+  /// Gets [StartSleepPhase] and [EndSleepPhase] (the outbox of the UI is the place for them, see `docs/spec-sleep-and-alarm.md`).
+  /// Without it the phases are not kept: the effects are dropped here, nothing else changes.
+  final void Function(Effect effect)? onSleepPhase;
 
   MediaSource? _source;
   late EngineState _state;
@@ -83,6 +87,10 @@ class PlayerEngine {
         _disposed = true;
     }
   }
+
+  /// The sleep timer and the alarm events ([SleepTimerStart], [SleepTimerCancel], [AlarmRing], [AlarmSnooze], [AlarmOff]). They have no
+  /// [PlayerCommand] yet: the transport does not carry them.
+  void handleEvent(EngineEvent e) => _dispatch(e);
 
   void _dispatch(EngineEvent e) {
     final r = transition(_state, e);
@@ -145,6 +153,10 @@ class PlayerEngine {
         emit(TrackFinished(fx.bookId, fx.trackIndex));
       case PrefetchNext():
         _prefetch(fx);
+      case StartSleepPhase():
+        onSleepPhase?.call(fx);
+      case EndSleepPhase():
+        onSleepPhase?.call(fx);
       case EnqueueNext():
         b!.enqueueNext(fx.path);
       case ClearQueuedNext():

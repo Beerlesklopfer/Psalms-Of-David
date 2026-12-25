@@ -3378,4 +3378,172 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get showSpaceLow =>
       'There is not enough room on this device for the slideshow.';
+
+  @override
+  String get sleepTimerButton => 'Sleep timer';
+
+  @override
+  String sleepTimerMinutes(int minutes) {
+    return '$minutes minutes';
+  }
+
+  @override
+  String sleepTimerRemaining(String time) {
+    return '$time left';
+  }
+
+  @override
+  String get sleepTimerHint => 'The playback stops after the chosen time.';
+
+  @override
+  String get sleepTimerCustom => 'Own length in minutes';
+
+  @override
+  String get sleepTimerUnitMinutes => 'min';
+
+  @override
+  String get sleepTimerCustomStart => 'Start sleep timer';
+
+  @override
+  String sleepTimerInvalid(int max) {
+    return 'Please enter a whole number from 1 to $max.';
+  }
+
+  @override
+  String get alarmsTitle => 'Alarms';
+
+  @override
+  String get alarmsSettingsHint => 'Alarms with music or an audiobook';
+
+  @override
+  String get alarmsEmpty => 'No alarms yet.';
+
+  @override
+  String get alarmsNew => 'New alarm';
+
+  @override
+  String get alarmsEdit => 'Edit alarm';
+
+  @override
+  String get alarmsName => 'Name';
+
+  @override
+  String get alarmsTime => 'Time';
+
+  @override
+  String get alarmsOnce => 'Once';
+
+  @override
+  String get alarmsOnceHint => 'Rings once, then it is switched off.';
+
+  @override
+  String get alarmsWeekdays => 'Weekdays';
+
+  @override
+  String get alarmsDayMon => 'Mon';
+
+  @override
+  String get alarmsDayTue => 'Tue';
+
+  @override
+  String get alarmsDayWed => 'Wed';
+
+  @override
+  String get alarmsDayThu => 'Thu';
+
+  @override
+  String get alarmsDayFri => 'Fri';
+
+  @override
+  String get alarmsDaySat => 'Sat';
+
+  @override
+  String get alarmsDaySun => 'Sun';
+
+  @override
+  String get alarmsSource => 'Source';
+
+  @override
+  String get alarmsNoSource => 'No source chosen';
+
+  @override
+  String get alarmsSourceBook => 'Book';
+
+  @override
+  String get alarmsSourceAlbum => 'Album';
+
+  @override
+  String get alarmsSourcePlaylist => 'Playlist';
+
+  @override
+  String alarmsSourceLine(String kind, String title) {
+    return '$kind: $title';
+  }
+
+  @override
+  String get alarmsSourceMissing => 'Not in the library';
+
+  @override
+  String get alarmsChooseSource => 'Choose a source';
+
+  @override
+  String get alarmsSearchHint => 'Search the library';
+
+  @override
+  String get alarmsNothingFound => 'Nothing found.';
+
+  @override
+  String get alarmsSnooze => 'Snooze';
+
+  @override
+  String get alarmsFadeIn => 'Fade in';
+
+  @override
+  String alarmsSeconds(int seconds) {
+    return '$seconds s';
+  }
+
+  @override
+  String get alarmsVolume => 'Volume';
+
+  @override
+  String alarmsPercent(int percent) {
+    return '$percent %';
+  }
+
+  @override
+  String get alarmsDstWarning =>
+      'This time occurs twice on the day the clocks change back. The alarm rings the first time.';
+
+  @override
+  String get alarmsSave => 'Save';
+
+  @override
+  String get alarmsDelete => 'Delete';
+
+  @override
+  String get alarmsDeleteTitle => 'Delete alarm?';
+
+  @override
+  String alarmsDeleteBody(String name) {
+    return '\"$name\" is deleted.';
+  }
+
+  @override
+  String get alarmsEnabledTooltip => 'Alarm on or off';
+
+  @override
+  String get alarmsNameRequired => 'Please enter a name.';
+
+  @override
+  String get alarmsSourceRequired => 'Please choose a source.';
+
+  @override
+  String get alarmsSaveFailed => 'The alarm could not be saved.';
+
+  @override
+  String get alarmsNoDevice => 'This device is not known to the server yet.';
+
+  @override
+  String get alarmsNoServer => 'The alarms need the server.';
 }

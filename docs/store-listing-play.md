@@ -37,7 +37,7 @@ content of its own (reviews of "the app is empty" otherwise).
 
     Psalms ist die App zu David, dem Medienserver für die Familie. Hörbücher, Musik, Podcasts, Radio und E-Books liegen auf einem Rechner bei euch zu Hause, nicht in einer Cloud. Psalms spielt sie auf dem Handy und Tablet ab, für jedes Familienmitglied mit eigenem Profil.
 
-    Wichtig: Psalms ist nur der Player. Die App braucht einen David-Server, den ihr selbst betreibt (freie Software für Linux, macOS und Windows). Ohne Server gibt es nichts abzuspielen. Wer David betreut, gibt dir einen Code; damit verbindest du dein Gerät einmal, danach hörst du alles, was für dich freigegeben ist.
+    Wichtig: Psalms ist nur der Player. Die App braucht einen David-Server, den ihr selbst betreibt (freie Software für Linux, macOS und Windows, zum Herunterladen unter https://psalms.bernau.family/download.html). Ohne Server gibt es nichts abzuspielen. Wer David betreut, gibt dir einen Code; damit verbindest du dein Gerät einmal, danach hörst du alles, was für dich freigegeben ist.
 
     WAS PSALMS KANN
     • Hörbücher und Musik vom eigenen Server hören, mit Bibliothek nach Autor, Sprecher, Interpret, Album und Genre
@@ -56,10 +56,11 @@ content of its own (reviews of "the app is empty" otherwise).
     • Wochenplan mit Hörzeit für Kinder, eingestellt von den Eltern auf dem Server
 
     DEINE DATEN BLEIBEN ZU HAUSE
-    Psalms zeigt keine Werbung und enthält keine Tracking-Programme. Die App spricht nur mit eurem eigenen David-Server und, wenn du es auslöst, mit den Anbietern von Podcasts und Radiosendern. Die Verbindung zum Server ist verschlüsselt. Auch der QR-Scanner wertet die Kamera nur auf dem Gerät aus und sendet nichts, auch nicht an Google.
+    Psalms zeigt keine Werbung und enthält keine Tracking-Programme. Die App spricht nur mit eurem eigenen David-Server und, wenn du es auslöst, mit den Anbietern von Podcasts und Radiosendern. Die Verbindung zum Server ist verschlüsselt. Einzige Ausnahme: Der QR-Scanner (Google ML Kit) sendet technische Diagnosedaten an Google; wer das nicht möchte, fügt die Kopplungsadresse ein.
 
     FREIE SOFTWARE
-    Psalms und David sind freie Software unter der AGPL. Den Quellcode, die Server-Pakete und die Anleitung zur Einrichtung findest du auf der Website.
+    Psalms und David sind freie Software unter der AGPL. Server für Linux, macOS und Windows mit Anleitung: https://psalms.bernau.family/download.html
+    Quellcode: https://github.com/Beerlesklopfer/Psalms-Of-David
 
 ## English (en-US, default language)
 
@@ -75,7 +76,7 @@ content of its own (reviews of "the app is empty" otherwise).
 
     Psalms is the app for David, the media server for families. Audiobooks, music, podcasts, radio and e-books live on a computer in your own home, not in a cloud. Psalms plays them on phones and tablets, with a profile of their own for everyone in the family.
 
-    Please note: Psalms is only the player. It needs a David server that you run yourselves (free software for Linux, macOS and Windows). Without a server there is nothing to play. Whoever looks after David gives you a code; you connect your device with it once, and then you hear everything that is shared with you.
+    Please note: Psalms is only the player. It needs a David server that you run yourselves (free software for Linux, macOS and Windows, to download from https://psalms.bernau.family/download.html). Without a server there is nothing to play. Whoever looks after David gives you a code; you connect your device with it once, and then you hear everything that is shared with you.
 
     WHAT PSALMS DOES
     • Listen to audiobooks and music from your own server, with a library by author, narrator, artist, album and genre
@@ -94,10 +95,11 @@ content of its own (reviews of "the app is empty" otherwise).
     • A weekly schedule with listening time for children, set by the parents on the server
 
     YOUR DATA STAYS AT HOME
-    Psalms shows no ads and contains no tracking. The app talks only to your own David server and, when you ask for it, to the providers of podcasts and radio stations. The connection to the server is encrypted. The QR scanner, too, reads the camera on the device only and sends nothing, not to Google either.
+    Psalms shows no ads and contains no tracking. The app talks only to your own David server and, when you ask for it, to the providers of podcasts and radio stations. The connection to the server is encrypted. The one exception: the QR scanner (Google ML Kit) sends technical diagnostics to Google; if you do not want that, paste the pairing address instead.
 
     FREE SOFTWARE
-    Psalms and David are free software under the AGPL. The source code, the server packages and the setup guide are on the website.
+    Psalms and David are free software under the AGPL. Server for Linux, macOS and Windows with a setup guide: https://psalms.bernau.family/download.html
+    Source code: https://github.com/Beerlesklopfer/Psalms-Of-David
 
 ## Graphics
 

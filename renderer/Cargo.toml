@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "psalm-renderer"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/Beerlesklopfer/Psalms-Of-David"
+description = "UPnP/DLNA media renderer for the Abraham Box: phones and other control points play their music on it"
+
+[[bin]]
+name = "psalm-renderer"
+path = "src/main.rs"
+
+[features]
+default = ["pipewire"]
+# Desktop output.
+pipewire = ["psalm-audio/pipewire"]
+# Plain ALSA, for the Abraham Box (no PipeWire there).
+alsa = ["psalm-audio/alsa"]
+# Bluetooth A2DP sink through BlueZ (Linux only; on for the box). Needs libdbus.
+a2dp = ["dep:bt-classic-sbc", "dep:dbus", "dep:dbus-crossroads"]
+
+[dependencies]
+psalm-audio = { path = "../audio", default-features = false }
+shairplay = "=0.13.0"
+signal-hook = "0.3"
+socket2 = { version = "0.6", features = ["all"] }
+tiny_http = "0.12"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+ureq = "3"
+uuid = { version = "1", features = ["v4", "v5"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bt-classic-sbc = { version = "=0.0.6", optional = true }
+dbus = { version = "0.9", features = ["stdfd"], optional = true }
+dbus-crossroads = { version = "0.5", optional = true }
+
+[dev-dependencies]
+tiny_http = "0.12"

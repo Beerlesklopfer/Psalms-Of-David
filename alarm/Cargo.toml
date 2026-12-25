@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Joerg Bernau <Joerg@bernau.family>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "psalm-alarm"
+version = "0.1.0"
+edition = "2024"
+description = "Psalm alarms: the time rules of an alarm (time of day, weekdays, time zone, daylight saving), pure and without a database"
+publish = false
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/Beerlesklopfer/Psalms-Of-David"
+
+# The same jiff as the David server (server/Cargo.toml), so both resolve to one version.
+[dependencies]
+jiff = "0.2"

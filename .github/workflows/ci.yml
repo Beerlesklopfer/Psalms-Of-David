@@ -35,7 +35,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  PIPEWIRE_DEPS: libpipewire-0.3-dev libspa-0.2-dev clang pkg-config
+  PIPEWIRE_DEPS: libpipewire-0.3-dev libspa-0.2-dev libasound2-dev clang pkg-config
 
 jobs:
   server:
@@ -65,7 +65,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: audio }
       - run: cargo clippy --all-targets --locked -- -D warnings
+      # The board build (Abraham Box): ALSA only, no PipeWire.
+      - run: cargo clippy --all-targets --locked --no-default-features --features alsa -- -D warnings
       # Unit tests only: the scripts/verify*.sh checks need a running PipeWire.
+      - run: cargo test --locked
+
+  renderer:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: renderer } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y $PIPEWIRE_DEPS
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: renderer }
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy --all-targets --locked --no-default-features --features alsa -- -D warnings
+      # The tests run the renderer on the null output: no PipeWire, no SSDP.
       - run: cargo test --locked
 
   pdf2epub:

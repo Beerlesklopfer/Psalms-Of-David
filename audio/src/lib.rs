@@ -24,10 +24,14 @@ mod stretch;
 pub mod stream;
 
 pub use engine::{BUFFER_SECONDS, DEFAULT_BUFFER_SECONDS, Engine, EngineOptions, State};
+#[cfg(feature = "alsa")]
+pub use output::alsa::AlsaOptions;
 pub use output::null::{NullCapture, NullMode, NullOptions};
 pub use source::STREAM_UNSUPPORTED;
 
+#[cfg(feature = "pipewire")]
 use std::path::Path;
+#[cfg(feature = "pipewire")]
 use std::time::Duration;
 
 #[derive(Debug)]
@@ -55,6 +59,7 @@ impl From<std::io::Error> for Error {
     }
 }
 
+#[cfg(feature = "pipewire")]
 impl From<pipewire::Error> for Error {
     fn from(e: pipewire::Error) -> Self {
         Error::PipeWire(e.to_string())
@@ -79,6 +84,7 @@ pub struct Report {
 }
 
 /// Plays `path` to the end and returns when everything has been played.
+#[cfg(feature = "pipewire")]
 pub fn play_file(path: &Path, options: &PlayOptions) -> Result<Report, Error> {
     let engine = Engine::start(EngineOptions { target: options.target.clone(), role: None })?;
     engine.load(path, Duration::ZERO, true, &options.media_name)?;

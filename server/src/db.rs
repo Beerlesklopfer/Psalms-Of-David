@@ -81,6 +81,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0069_book_ebook.sql"),
     include_str!("../migrations/0070_discogs.sql"),
     include_str!("../migrations/0071_password_reset.sql"),
+    include_str!("../migrations/0072_sleep_alarm.sql"),
+    include_str!("../migrations/0073_alarm_events.sql"),
 ];
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);

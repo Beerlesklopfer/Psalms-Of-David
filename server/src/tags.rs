@@ -227,51 +227,6 @@ fn number(s: Option<&str>) -> Option<u32> {
     s?.split('/').next()?.trim().parse().ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{number, write_cover};
-    use lofty::file::TaggedFileExt;
-
-    #[test]
-    fn parses_plain_and_fractional_numbers() {
-        assert_eq!(number(Some("5")), Some(5));
-        assert_eq!(number(Some("5/17")), Some(5));
-        assert_eq!(number(Some(" 12 / 12 ")), Some(12));
-        assert_eq!(number(Some("x")), None);
-        assert_eq!(number(None), None);
-    }
-
-    /// An MP3 whose comment frame has NUL bytes as its language, as some taggers write it.
-    fn mp3_with_broken_comment() -> Vec<u8> {
-        let mut frame = vec![3u8]; // ISO-8859-1
-        frame.extend_from_slice(&[0, 0, 0]); // the broken language
-        frame.extend_from_slice(b"\0a comment");
-        let mut tag = b"COMM".to_vec();
-        tag.extend_from_slice(&(frame.len() as u32).to_be_bytes());
-        tag.extend_from_slice(&[0, 0]);
-        tag.extend_from_slice(&frame);
-        let mut out = b"ID3\x03\x00\x00".to_vec();
-        let size = tag.len() as u32;
-        out.extend_from_slice(&[(size >> 21) as u8 & 0x7f, (size >> 14) as u8 & 0x7f, (size >> 7) as u8 & 0x7f, size as u8 & 0x7f]);
-        out.extend_from_slice(&tag);
-        for _ in 0..8 {
-            let mut audio = vec![0u8; 417]; // MPEG-1 layer III, 128 kbit/s, 44.1 kHz
-            audio[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
-            out.extend_from_slice(&audio);
-        }
-        out
-    }
-
-    #[test]
-    fn embeds_a_cover_in_a_file_with_a_broken_comment_language() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.mp3");
-        std::fs::write(&path, mp3_with_broken_comment()).unwrap();
-        write_cover(&path, b"\xff\xd8\xff\xe0 not really a picture", "image/jpeg").unwrap();
-        let tagged = lofty::read_from_path(&path).unwrap();
-        assert_eq!(tagged.primary_tag().unwrap().picture_count(), 1);
-    }
-}
 
 /// The tags that are set for a whole album. `None` leaves the field of a file as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -507,4 +462,50 @@ fn fields_applied(path: &Path, changes: &[(String, Vec<String>)]) -> Result<loft
 /// Puts a picture into the file as the front cover, replacing the one that is there.
 pub fn write_cover(path: &Path, bytes: &[u8], mime: &'static str) -> Result<(), Error> {
     write_album(path, &AlbumTags { cover: Some((bytes.to_vec(), mime)), ..AlbumTags::default() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{number, write_cover};
+    use lofty::file::TaggedFileExt;
+
+    #[test]
+    fn parses_plain_and_fractional_numbers() {
+        assert_eq!(number(Some("5")), Some(5));
+        assert_eq!(number(Some("5/17")), Some(5));
+        assert_eq!(number(Some(" 12 / 12 ")), Some(12));
+        assert_eq!(number(Some("x")), None);
+        assert_eq!(number(None), None);
+    }
+
+    /// An MP3 whose comment frame has NUL bytes as its language, as some taggers write it.
+    fn mp3_with_broken_comment() -> Vec<u8> {
+        let mut frame = vec![3u8]; // ISO-8859-1
+        frame.extend_from_slice(&[0, 0, 0]); // the broken language
+        frame.extend_from_slice(b"\0a comment");
+        let mut tag = b"COMM".to_vec();
+        tag.extend_from_slice(&(frame.len() as u32).to_be_bytes());
+        tag.extend_from_slice(&[0, 0]);
+        tag.extend_from_slice(&frame);
+        let mut out = b"ID3\x03\x00\x00".to_vec();
+        let size = tag.len() as u32;
+        out.extend_from_slice(&[(size >> 21) as u8 & 0x7f, (size >> 14) as u8 & 0x7f, (size >> 7) as u8 & 0x7f, size as u8 & 0x7f]);
+        out.extend_from_slice(&tag);
+        for _ in 0..8 {
+            let mut audio = vec![0u8; 417]; // MPEG-1 layer III, 128 kbit/s, 44.1 kHz
+            audio[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
+            out.extend_from_slice(&audio);
+        }
+        out
+    }
+
+    #[test]
+    fn embeds_a_cover_in_a_file_with_a_broken_comment_language() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        std::fs::write(&path, mp3_with_broken_comment()).unwrap();
+        write_cover(&path, b"\xff\xd8\xff\xe0 not really a picture", "image/jpeg").unwrap();
+        let tagged = lofty::read_from_path(&path).unwrap();
+        assert_eq!(tagged.primary_tag().unwrap().picture_count(), 1);
+    }
 }

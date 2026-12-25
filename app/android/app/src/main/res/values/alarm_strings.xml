@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The alarm that rings on the phone without the app: the notification and its buttons. -->
+<resources>
+    <string name="alarm_channel_name">Alarm</string>
+    <string name="alarm_default_title">Alarm</string>
+    <string name="alarm_ringing">Alarm rings</string>
+    <string name="alarm_playing">Music is playing</string>
+    <string name="alarm_snooze">Snooze</string>
+    <string name="alarm_off">Off</string>
+</resources>

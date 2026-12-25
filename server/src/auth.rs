@@ -47,6 +47,8 @@ pub struct SessionInfo {
     pub user_id: i64,
     pub role: Role,
     pub expires_at: i64,
+    /// The device the session was paired with (NULL for a browser session).
+    pub device_id: Option<i64>,
 }
 
 /// A password is alphanumeric (project owner, 2026-10-28: "PINs are numbers, a password is
@@ -378,7 +380,7 @@ impl Store {
                 .await?;
         }
         let role = role.parse().map_err(|e: String| Error::WriteFailed(e))?;
-        Ok(Some(SessionInfo { user_id, role, expires_at }))
+        Ok(Some(SessionInfo { user_id, role, expires_at, device_id }))
     }
 
     /// Shortens the life of a session to at most `max_ms` from now.

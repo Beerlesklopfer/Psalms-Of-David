@@ -9,6 +9,7 @@ import 'audio/audio_backend.dart';
 import 'audio/playback_settings.dart';
 import 'm3u.dart';
 import 'player/engine.dart';
+import 'player/state_machine.dart' show Effect, SleepTimerCancel, SleepTimerStart;
 import 'player/transport.dart';
 import 'voice/voice_match.dart';
 import 'models.dart';
@@ -23,9 +24,9 @@ import 'server/server_source.dart';
 /// position is read from it. Without a backend, or for demo tracks without a file,
 /// the position just keeps advancing so the UI and controls can be judged.
 class PlayerController extends ChangeNotifier {
-  PlayerController(this.library, {this.backend, MediaSource? source, this.lastStore, this.playbackStore, PlayerTransport? transport}) {
+  PlayerController(this.library, {this.backend, MediaSource? source, this.lastStore, this.playbackStore, PlayerTransport? transport, void Function(Effect effect)? onSleepPhase}) {
     // The playback state machine runs behind a transport (in this isolate for now, synchronously); this class mirrors what it says.
-    _transport = transport ?? InProcessTransport((emit) => PlayerEngine(backend: backend, source: source, emit: emit));
+    _transport = transport ?? InProcessTransport((emit) => PlayerEngine(backend: backend, source: source, emit: emit, onSleepPhase: onSleepPhase));
     _transport.onEvent = _onEvent;
     final b = backend;
     if (b != null && b.bufferAdjustable) b.setBufferSeconds(playbackStore?.readBufferSeconds() ?? kBufferDefaultSeconds);
@@ -792,6 +793,29 @@ class PlayerController extends ChangeNotifier {
   void setSpeed(double value) {
     _send(SetSpeedCommand(value));
     notifyListeners();
+  }
+
+  /// Sets the sleep timer: the playback stops after [duration] and a sleep phase opens (`docs/spec-sleep-and-alarm.md`).
+  /// Nothing happens without an open book or behind a transport that is not in this isolate.
+  void startSleepTimer(Duration duration) {
+    final e = _engine;
+    if (e == null || book == null) return;
+    e.handleEvent(SleepTimerStart(DateTime.now().millisecondsSinceEpoch, duration.inMilliseconds));
+    notifyListeners();
+  }
+
+  /// Takes the sleep timer off. An open sleep phase stays open (the alarm, the end of the book or the exit end it).
+  void cancelSleepTimer() {
+    final e = _engine;
+    if (e == null) return;
+    e.handleEvent(SleepTimerCancel(DateTime.now().millisecondsSinceEpoch));
+    notifyListeners();
+  }
+
+  /// When the running sleep timer stops the playback (the engine's own clock), or null without a running timer.
+  DateTime? get sleepEndsAt {
+    final ms = _engine?.state.core.sleep.endsAtMs;
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
   // ---- The wire to the engine -------------------------------------------------------------------------

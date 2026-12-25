@@ -12,7 +12,35 @@ repository = "https://github.com/Beerlesklopfer/Psalms-Of-David"
 # rlib for Rust users, cdylib for Flutter (dart:ffi) and any other C caller.
 crate-type = ["rlib", "cdylib"]
 
+[features]
+default = ["pipewire"]
+# The output of the desktop and the app (PipeWire).
+pipewire = ["dep:pipewire"]
+# Plain ALSA, for boards without PipeWire such as the Abraham Box.
+alsa = ["dep:alsa"]
+
 [dependencies]
-pipewire = { version = "0.10", features = ["v0_3_50"] }
+alsa = { version = "0.12", optional = true }
+pipewire = { version = "0.10", features = ["v0_3_50"], optional = true }
 rtrb = "0.4.1"
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "ogg", "vorbis", "flac", "wav", "pcm", "isomp4", "aac", "alac"] }
+
+[[example]]
+name = "play"
+required-features = ["pipewire"]
+
+[[example]]
+name = "control"
+required-features = ["pipewire"]
+
+[[test]]
+name = "stream"
+required-features = ["pipewire"]
+
+[[test]]
+name = "switch"
+required-features = ["pipewire"]
+
+[[example]]
+name = "alsa_play"
+required-features = ["alsa"]

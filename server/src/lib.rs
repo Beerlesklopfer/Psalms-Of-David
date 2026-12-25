@@ -11,6 +11,8 @@ pub mod api;
 pub mod api_feeds;
 pub mod api_me;
 pub mod api_playlists;
+pub mod alarms;
+pub mod api_alarms;
 pub mod audioformat;
 pub mod app;
 pub mod auth;
